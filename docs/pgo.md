@@ -7,7 +7,10 @@ The lifted code is compiled with two committed Clang instrumentation profiles:
   function, so it is limited by instruction fetch rather than by any one hot
   loop. The profile lets the compiler lay out and inline along the paths
   gameplay actually takes. In the later-combat camera sweep it cut frame time
-  by about 11% (15.2 to 13.6 ms mean over five alternating pairs).
+  by about 11% (15.2 to 13.6 ms mean over five alternating pairs). Recording
+  it again after the stack-save, inline-memory and SPU changes of November,
+  now including the carrier deck and desert mine, cut another 2.5% on the
+  deck (13.14 to 12.80 ms, p99 -5%, four of four pairs).
 - `port/pgo/spu.profdata.tar.xz` for the lifted SPU images. The main thread
   waits on several of their jobs each frame. In later combat it cut the
   image-32 effects job's busy time by about 6% and the main thread's wait for
@@ -42,9 +45,18 @@ profiles after large lifter or patch-chain changes.
    local\bin-pgogen\HazeRecomp.exe
    ```
 
-   The instrumented game runs roughly a third slower. The PPU profile covers
-   the later-combat checkpoint and the first jungle checkpoint; the SPU
-   profile covers later combat.
+   The instrumented game runs roughly a third slower. The committed profiles
+   cover one camera sweep each of the three benchmark scenes (carrier deck,
+   later combat and desert mine). The timedemo harness closes the game from
+   its window, so it can record them unattended:
+
+   ```powershell
+   foreach ($s in 'deck','later','mine') {
+       python scripts/diagnose.py timedemo-run "pgorec-$s" --scene $s `
+           --exe local/bin-pgogen/HazeRecomp.exe --shared-root <checkout> `
+           --env "LLVM_PROFILE_FILE=$PWD\local\pgo\$s-%p.profraw"
+   }
+   ```
 
 3. Merge the sessions sparsely, split them into the two profiles and pack
    them. PPU functions are C++ names (MSVC-mangled, a `.cpp` file prefix on
