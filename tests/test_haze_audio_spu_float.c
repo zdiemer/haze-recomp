@@ -6,6 +6,8 @@
 #include <setjmp.h>
 #include <xmmintrin.h>
 #include <windows.h>
+#include <process.h>
+#include <string.h>
 #include <assert.h>
 #include <stdio.h>
 static uint32_t seed = 0x631df028;
@@ -214,17 +216,26 @@ static void verify_environment(void) {
     assert(thread && WaitForSingleObject(thread, 10000) == WAIT_OBJECT_0);
     CloseHandle(thread);
     haze_audio_leave(scope);
+    /* haze_audio_enter reads the validation switch once per process, so the
+     * bypass is checked in a child started with it set. */
+    char self[MAX_PATH];
+    assert(GetModuleFileNameA(NULL, self, sizeof(self)) < sizeof(self));
     _putenv_s("SPU_FLOAT_NATIVE_VALIDATE", "1");
-    scope = haze_audio_enter(1);
-    assert(!haze_audio_scope);
-    haze_audio_leave(scope);
+    assert(_spawnl(_P_WAIT, self, self, "--validate-bypass", NULL) == 0);
     _putenv_s("SPU_FLOAT_NATIVE_VALIDATE", "");
     _mm_setcsr(saved);
     puts("Double/conversion semantics, nested jobs, guest halt, TLS isolation and validation "
          "bypass passed");
 }
 
-int main(void) {
+int main(int argc, char** argv) {
+    if (argc > 1 && !strcmp(argv[1], "--validate-bypass")) {
+        if (!spu_float_native_set_mode(1)) return 2;
+        haze_audio_float_state scope = haze_audio_enter(1);
+        const int fast = haze_audio_scope;
+        haze_audio_leave(scope);
+        return fast;
+    }
     printf("AVX512F CPU+OS available=%d\n", spu_float_native_available());
     if (!spu_float_native_available()) {
         assert(!spu_float_native_set_mode(1) && !spu_float_native_active());
