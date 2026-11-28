@@ -11,7 +11,7 @@ import sys
 
 
 PATCHES = (
-    'audio-tick', 'bulk-fill', 'character-lod', 'guest-pacer', 'job0-capture', 'job0-kernel',
+    'audio-tick', 'bulk-fill', 'character-lod', 'guest-pacer', 'img41-native', 'job0-capture', 'job0-kernel',
     'job13-native', 'job-dispatch-trace', 'job-wait', 'local-dispatch', 'menu-input',
     'menu-lifetime', 'menu-material', 'menu-pages', 'movie-poll', 'native-cursor',
     'producer-profile', 'save-status', 'savedata', 'slot-copy', 'spu-idle',
@@ -27,6 +27,7 @@ ORACLES = {
     'oracle-triplet': 'prepare_triplet_oracle',
 }
 REGISTRATIONS = {
+    'img41-native': 'spu_begin_image(41); spu_0040_at_00F21800_spu_recomp_register();',
     'job0-capture': 'spu_begin_image(30); spu_0029_at_00EC9A80_spu_recomp_register();',
     'job0-kernel': 'spu_begin_image(30); spu_0029_at_00EC9A80_spu_recomp_register();',
     'job13-native': 'spu_begin_image(32); spu_0031_at_00ECEC00_spu_recomp_register();',

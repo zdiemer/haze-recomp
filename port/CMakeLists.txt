@@ -246,6 +246,7 @@ endif()
 # function can read the slot. POISON stores a marker instead, for validation.
 option(HAZE_ELIDE_STACK_SAVES "Drop unread callee-save stores from lifted PPU modules" ON)
 option(HAZE_STACK_SAVES_POISON "Store a marker in place of each dropped callee save" OFF)
+option(HAZE_SPU_NATIVE_VALIDATE "Check every native SPU replacement call against the translation" OFF)
 if(HAZE_ELIDE_STACK_SAVES)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_SAVES_DIR "${CMAKE_CURRENT_BINARY_DIR}/haze_stack_saves")
@@ -589,6 +590,22 @@ if(PORT_ENABLE_SPU)
             set_property(SOURCE "${HAZE_JOB13_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES
                 "${SPU_DIR}/spu_0031_at_00ECEC00" "${CMAKE_CURRENT_SOURCE_DIR}")
         endif()
+        # Image 41's track key search runs as host code (haze_img41_native.c).
+        set(HAZE_IMG41_SOURCE "${SPU_DIR}/spu_0040_at_00F21800/spu_recomp.c")
+        if(EXISTS "${HAZE_IMG41_SOURCE}")
+            find_package(Python3 COMPONENTS Interpreter REQUIRED)
+            set(HAZE_IMG41_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_img41_native/spu_recomp.c")
+            add_custom_command(OUTPUT "${HAZE_IMG41_PATCHED}"
+                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" img41-native
+                    "${HAZE_IMG41_SOURCE}" "${HAZE_IMG41_PATCHED}"
+                    --registration "${SPU_DIR}/spu_workloads.c"
+                DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_IMG41_SOURCE}" "${SPU_DIR}/spu_workloads.c"
+                VERBATIM)
+            list(REMOVE_ITEM SPU_LIFTED "${HAZE_IMG41_SOURCE}")
+            list(APPEND SPU_LIFTED "${HAZE_IMG41_PATCHED}")
+            set_property(SOURCE "${HAZE_IMG41_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES
+                "${SPU_DIR}/spu_0040_at_00F21800" "${CMAKE_CURRENT_SOURCE_DIR}")
+        endif()
         list(LENGTH SPU_LIFTED SPU_IMAGE_COUNT)
         message(STATUS "Lifted SPU:      ${SPU_IMAGE_COUNT} image(s)")
         # The musttail indirect-branch fast path. Excluded from the runtime
@@ -635,6 +652,7 @@ add_executable(${PROJECT_NAME}
     haze_job0_kernel.cpp
     haze_spu_triplet_copy.cpp
     haze_job13_native.cpp
+    haze_img41_native.c
     haze_graphics.cpp
     haze_graphics_live.cpp
     haze_menu_pointer.cpp
@@ -678,6 +696,10 @@ if(SPU_SOURCES)
         COMPILE_DEFINITIONS SPU_USE_DISPATCH_MT)
     if(PS3RECOMP_NATIVE_FLOAT_RUNTIME AND WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang")
         set_property(SOURCE ${SPU_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS SPU_FLOAT_NATIVE_RUNTIME=1)
+    endif()
+    if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_IMG41_PATCHED)
+        set_property(SOURCE "${HAZE_IMG41_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"
+            APPEND PROPERTY COMPILE_DEFINITIONS HAZE_IMG41_NATIVE_VALIDATE)
     endif()
     if(HAZE_SPU_BYTE_COMPARE)
         # Explicit experiment: these extra branches can change inlining.
