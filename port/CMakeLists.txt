@@ -871,18 +871,18 @@ else()
         COMPILE_OPTIONS "-w;-ffp-contract=off")
 endif()
 
-# Inline ordinary guest reads and writes into the two modules holding the
-# producer's memory hot spots (carrier deck: 6% faster frames). Every module
-# inlined October's heavier checks and ran 18.7% slower, so the all-module
-# option remains a developer probe. The runtime owns eligibility through its
-# page table; special addresses and diagnostics retain their original
-# accessor. Never apply this remapping to runtime/HLE sources.
-option(HAZE_INLINE_HOT_MEMORY "Inline ordinary RAM reads and writes in hot PPU modules" ON)
-option(HAZE_EXPERIMENT_INLINE_MEMORY "Inline ordinary RAM accesses in every PPU module" OFF)
+# Inline ordinary guest reads and writes in every lifted module. Modules 003
+# and 005 came first (carrier deck: 6% faster frames); extending it to the
+# rest, whose out-of-line accessors were still ~8% of the producer's samples,
+# made the deck another 1.8% faster. October's all-module attempt used much
+# heavier checks and ran 18.7% slower: keep each access to one page-table
+# test. The runtime owns eligibility through that table; special addresses and
+# diagnostics retain their original accessor. Never apply this remapping to
+# runtime/HLE sources.
+option(HAZE_INLINE_HOT_MEMORY "Inline ordinary RAM reads and writes in lifted PPU modules" ON)
 foreach(HAZE_MEMORY_SOURCE IN LISTS RECOMP_SOURCES)
     get_filename_component(HAZE_MEMORY_NAME "${HAZE_MEMORY_SOURCE}" NAME)
-    if(HAZE_EXPERIMENT_INLINE_MEMORY OR
-       (HAZE_INLINE_HOT_MEMORY AND HAZE_MEMORY_NAME MATCHES "^ppu_recomp_00[35]\\.cpp$"))
+    if(HAZE_INLINE_HOT_MEMORY AND HAZE_MEMORY_NAME MATCHES "^ppu_recomp_[0-9]+\\.cpp$")
         if(MSVC)
             set_property(SOURCE "${HAZE_MEMORY_SOURCE}" APPEND PROPERTY COMPILE_OPTIONS
                 "/FI${CMAKE_CURRENT_SOURCE_DIR}/haze_ppu_inline_memory.h")

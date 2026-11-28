@@ -56,28 +56,26 @@ class ProfileConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'job trace compile gate'):
             check_rules(ninja, False, True)
 
-    def test_hot_modules_inline_memory_in_ordinary_builds(self):
+    def test_every_lifted_module_inlines_memory(self):
         def inline_ninja(inlined):
             blocks = synthetic_ninja(False, False).split('\n\n')
-            blocks += [rule('HazeRecomp', source) for source in
-                       ('ppu_recomp_000.cpp', 'ppu_recomp_001.cpp', 'ppu_recomp_002.cpp',
-                        'ppu_recomp_004.cpp', 'ppu_recomp_005.cpp', 'ppu_recomp_006.cpp',
-                        'ppu_hle_nids.cpp')]
+            blocks += [rule('HazeRecomp', source) for source in LIFTED_SOURCES]
             return '\n\n'.join(
                 block + '\n  FLAGS = /FIport/haze_ppu_inline_memory.h' + PGO
                 if any(f'{source}.obj:' in block.splitlines()[0] for source in inlined)
                 else block + ('\n  FLAGS =' + PGO if LIFTED.search(block.splitlines()[0]) else
                               '\n  FLAGS =' + SPU_PGO if SPU_IMAGE.search(block.splitlines()[0]) else '')
                 for block in blocks)
-        hot = ('ppu_recomp_003.cpp', 'ppu_recomp_005.cpp')
-        check_rules(inline_ninja(hot), False, False, False)
-        everything = hot + ('ppu_recomp_000.cpp', 'ppu_recomp_001.cpp', 'ppu_recomp_002.cpp',
-                            'ppu_recomp_004.cpp', 'ppu_recomp_006.cpp', 'ppu_hle_nids.cpp')
-        check_rules(inline_ninja(everything), False, False, True)
-        with self.assertRaisesRegex(ValueError, 'ppu_recomp_005'):
-            check_rules(inline_ninja(('ppu_recomp_003.cpp',)), False, False, False)
-        with self.assertRaisesRegex(ValueError, 'ppu_recomp_000'):
-            check_rules(inline_ninja(hot + ('ppu_recomp_000.cpp',)), False, False, False)
+        modules = ('ppu_recomp_000.cpp', 'ppu_recomp_001.cpp', 'ppu_recomp_002.cpp', 'ppu_recomp_003.cpp',
+                   'ppu_recomp_004.cpp', 'ppu_recomp_005.cpp', 'ppu_recomp_006.cpp')
+        check_rules(inline_ninja(modules), False, False, True)
+        with self.assertRaisesRegex(ValueError, 'ppu_recomp_002'):
+            check_rules(inline_ninja(tuple(m for m in modules if m != 'ppu_recomp_002.cpp')), False, False, True)
+        # The HLE registration table and runtime sources keep the accessor ABI.
+        with self.assertRaisesRegex(ValueError, 'ppu_hle_nids'):
+            check_rules(inline_ninja(modules + ('ppu_hle_nids.cpp',)), False, False, True)
+        with self.assertRaisesRegex(ValueError, 'main.cpp'):
+            check_rules(inline_ninja(modules + ('main.cpp',)), False, False, True)
 
     def test_every_lifted_module_uses_the_pgo_profile(self):
         def pgo_ninja(skip=None, extra=None):
@@ -86,7 +84,7 @@ class ProfileConfigurationTests(unittest.TestCase):
             out = []
             for block in blocks:
                 first = block.splitlines()[0]
-                flags = '/FIport/haze_ppu_inline_memory.h' if re.search(r'ppu_recomp_00[35]', first) else ''
+                flags = '/FIport/haze_ppu_inline_memory.h' if re.search(r'ppu_recomp_\d+', first) else ''
                 if LIFTED.search(first) and not (skip and skip in first):
                     flags += PGO
                 if SPU_IMAGE.search(first) and not (skip and skip in first):
@@ -95,26 +93,26 @@ class ProfileConfigurationTests(unittest.TestCase):
                     flags += extra[1]
                 out.append(block + '\n  FLAGS = ' + flags)
             return '\n\n'.join(out)
-        check_rules(pgo_ninja(), False, False, False)
+        check_rules(pgo_ninja(), False, False, True)
         with self.assertRaisesRegex(ValueError, 'without the PGO profile.*ppu_recomp_004'):
-            check_rules(pgo_ninja(skip='ppu_recomp_004'), False, False, False)
+            check_rules(pgo_ninja(skip='ppu_recomp_004'), False, False, True)
         with self.assertRaisesRegex(ValueError, 'instrumentation'):
-            check_rules(pgo_ninja(extra=('ppu_recomp_001', ' -fprofile-instr-generate')), False, False, False)
+            check_rules(pgo_ninja(extra=('ppu_recomp_001', ' -fprofile-instr-generate')), False, False, True)
         with self.assertRaisesRegex(ValueError, 'runtime code'):
-            check_rules(pgo_ninja(extra=('main.cpp', PGO)), False, False, False)
+            check_rules(pgo_ninja(extra=('main.cpp', PGO)), False, False, True)
         with self.assertRaisesRegex(ValueError, 'SPU PGO profile.*spu_recomp'):
-            check_rules(pgo_ninja(skip='spu_recomp'), False, False, False)
+            check_rules(pgo_ninja(skip='spu_recomp'), False, False, True)
         # Each side must use its own profile, not the other's.
         with self.assertRaisesRegex(ValueError, 'SPU PGO profile'):
-            check_rules(pgo_ninja().replace(SPU_PGO, PGO), False, False, False)
+            check_rules(pgo_ninja().replace(SPU_PGO, PGO), False, False, True)
         instrumented = pgo_ninja(skip='ppu_').replace(
             '.cpp.obj: CXX_COMPILER__HazeRecomp_ ppu_', '.cpp.obj: CXX_COMPILER__HazeRecomp_ -fprofile-instr-generate ppu_')
-        check_rules(instrumented.replace(SPU_PGO, ' -fprofile-instr-generate'), False, False, False,
+        check_rules(instrumented.replace(SPU_PGO, ' -fprofile-instr-generate'), False, False, True,
                     pgo_generate=True)
         with self.assertRaisesRegex(ValueError, 'not PGO-instrumented.*spu_recomp'):
-            check_rules(instrumented.replace(SPU_PGO, ''), False, False, False, pgo_generate=True)
+            check_rules(instrumented.replace(SPU_PGO, ''), False, False, True, pgo_generate=True)
         with self.assertRaisesRegex(ValueError, 'not PGO-instrumented'):
-            check_rules(pgo_ninja(), False, False, False, pgo_generate=True)
+            check_rules(pgo_ninja(), False, False, True, pgo_generate=True)
 
 
 if __name__ == '__main__':
