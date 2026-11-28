@@ -246,6 +246,7 @@ endif()
 # function can read the slot. POISON stores a marker instead, for validation.
 option(HAZE_ELIDE_STACK_SAVES "Drop unread callee-save stores from lifted PPU modules" ON)
 option(HAZE_STACK_SAVES_POISON "Store a marker in place of each dropped callee save" OFF)
+option(HAZE_SPU_FUSE_VALIDATE "Check every fused SPU subtree call against the original translation" OFF)
 if(HAZE_ELIDE_STACK_SAVES)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_SAVES_DIR "${CMAKE_CURRENT_BINARY_DIR}/haze_stack_saves")
@@ -589,6 +590,24 @@ if(PORT_ENABLE_SPU)
             set_property(SOURCE "${HAZE_JOB13_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES
                 "${SPU_DIR}/spu_0031_at_00ECEC00" "${CMAKE_CURRENT_SOURCE_DIR}")
         endif()
+        # Image 41's pose sampling runs as one fused host function
+        # (scripts/patches/spu_fuse.py). VALIDATE runs every call through the
+        # original translation too and reports any difference.
+        set(HAZE_FUSE_SOURCE "${SPU_DIR}/spu_0040_at_00F21800/spu_recomp.c")
+        if(EXISTS "${HAZE_FUSE_SOURCE}")
+            find_package(Python3 COMPONENTS Interpreter REQUIRED)
+            set(HAZE_FUSE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_spu_fuse/spu_recomp.c")
+            add_custom_command(OUTPUT "${HAZE_FUSE_PATCHED}"
+                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" spu-fuse
+                    "${HAZE_FUSE_SOURCE}" "${HAZE_FUSE_PATCHED}"
+                    --registration "${SPU_DIR}/spu_workloads.c"
+                DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_FUSE_SOURCE}" "${SPU_DIR}/spu_workloads.c"
+                VERBATIM)
+            list(REMOVE_ITEM SPU_LIFTED "${HAZE_FUSE_SOURCE}")
+            list(APPEND SPU_LIFTED "${HAZE_FUSE_PATCHED}")
+            set_property(SOURCE "${HAZE_FUSE_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES
+                "${SPU_DIR}/spu_0040_at_00F21800" "${CMAKE_CURRENT_SOURCE_DIR}")
+        endif()
         list(LENGTH SPU_LIFTED SPU_IMAGE_COUNT)
         message(STATUS "Lifted SPU:      ${SPU_IMAGE_COUNT} image(s)")
         # The musttail indirect-branch fast path. Excluded from the runtime
@@ -635,6 +654,7 @@ add_executable(${PROJECT_NAME}
     haze_job0_kernel.cpp
     haze_spu_triplet_copy.cpp
     haze_job13_native.cpp
+    haze_spu_fuse.c
     haze_graphics.cpp
     haze_graphics_live.cpp
     haze_menu_pointer.cpp
@@ -678,6 +698,10 @@ if(SPU_SOURCES)
         COMPILE_DEFINITIONS SPU_USE_DISPATCH_MT)
     if(PS3RECOMP_NATIVE_FLOAT_RUNTIME AND WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang")
         set_property(SOURCE ${SPU_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS SPU_FLOAT_NATIVE_RUNTIME=1)
+    endif()
+    if(HAZE_SPU_FUSE_VALIDATE AND HAZE_FUSE_PATCHED)
+        set_property(SOURCE "${HAZE_FUSE_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_spu_fuse.c"
+            APPEND PROPERTY COMPILE_DEFINITIONS HAZE_SPU_FUSE_VALIDATE)
     endif()
     if(HAZE_SPU_BYTE_COMPARE)
         # Explicit experiment: these extra branches can change inlining.
