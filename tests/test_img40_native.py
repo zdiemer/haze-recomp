@@ -171,6 +171,35 @@ int main(int argc, char** argv) {
         put(&ctx, 0x3000 + 4 * i, (uint32_t)i);
     }
     for (uint32_t i = 0; i < 64 * 64; ++i) put(&ctx, 0x10000 + 4 * i, depth);
+    if (argc > 5) {
+        // The occluder: rows 96 to 127 of the 256-wide buffer at 0x8000.
+        for (uint32_t i = 0; i < 256 * 40; ++i) put(&ctx, 0x8000 + 4 * i, depth);
+        const uint32_t occluder[] = {0x1000, 0x2000, 0x3000, 4, 96, 32};
+        for (int i = 0; i < 6; ++i) ctx.gpr[3 + i]._u32[0] = occluder[i];
+        ctx.gpr[0]._u32[0] = 0x67E0;
+        ctx.gpr[1]._u32[0] = 0x30000;
+        const int ran = haze_img40_occluder(&ctx);
+        unsigned written = 0, first = 256, last = 0, rows = 0;
+        float low = 1e30f, high = -1e30f;
+        for (uint32_t r = 0; r < 40; ++r) {
+            unsigned in_row = 0;
+            for (uint32_t c = 0; c < 256; ++c) {
+                const uint8_t* q = ctx.ls + 0x8000 + 1024 * r + 4 * c;
+                const uint32_t bits = (uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | q[3];
+                if (bits == depth) continue;
+                float value; memcpy(&value, &bits, 4);
+                ++written; ++in_row;
+                if (c < first) first = c;
+                if (c > last) last = c;
+                if (value < low) low = value;
+                if (value > high) high = value;
+            }
+            rows += in_row != 0;
+        }
+        printf("%d %u %u %u %u %u %u %.4f %.4f\n", ran, ctx.gpr[3]._u32[0], ctx.pc, written, rows, first, last,
+               written ? low : 0.0f, written ? high : 0.0f);
+        return 0;
+    }
     const uint32_t args[] = {0x1000, 0x2000, 0x3000, 4, 0x10000, 64, 0, 64};
     for (int i = 0; i < 8; ++i) ctx.gpr[5 + i]._u32[0] = args[i];
     ctx.gpr[0]._u32[0] = 0x4CF0;
@@ -334,6 +363,33 @@ class Img40Native(unittest.TestCase):
                                 f'/Fe{exe}', f'/Fo{temp}\\'], capture_output=True, text=True)
         self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
         return exe
+
+    def test_occluder(self):
+        with tempfile.TemporaryDirectory(prefix='haze-img40-') as name:
+            exe = self.build_native(Path(name), FACE_HARNESS, [ROOT / 'port' / 'haze_img40_native.c'])
+
+            def occluder(depth, x=0.0, native=1):
+                run = subprocess.run([str(exe), hex(depth), repr(x), str(native), '0', 'occluder'],
+                                     capture_output=True, text=True)
+                if run.returncode == 77:
+                    self.skipTest('the CPU lacks AVX-512F')
+                self.assertEqual(run.returncode, 0, run.stderr)
+                fields = run.stdout.split()
+                return tuple(map(int, fields[:7])) + tuple(map(float, fields[7:]))
+
+            # The square spans columns and rows 64 to 192; rows 96-127 fall
+            # inside the buffer. Truncating arithmetic makes 1/w just under 1,
+            # so the right edge lands at 191.94 and its last column is 191.
+            # Depth w/z = 2 everywhere, above an empty buffer and below a full
+            # one.
+            ran, r3, pc, written, rows, first, last, low, high = occluder(0)
+            self.assertEqual((ran, r3, pc), (1, 672, 0x67E0))
+            self.assertEqual((rows, first, last, written), (32, 64, 191, 32 * 128))
+            self.assertAlmostEqual(low, 2.0, places=3)
+            self.assertAlmostEqual(high, 2.0, places=3)
+            self.assertEqual(occluder(0x7F7FFFFF)[3], 0)
+            self.assertEqual(occluder(0, x=5.0)[3], 0)          # clipped away
+            self.assertEqual(occluder(0, native=0)[0], 0)
 
     def test_float_helpers(self):
         # The inlined kernels against the SDK's integer reference.

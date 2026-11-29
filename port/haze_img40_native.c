@@ -123,7 +123,9 @@ done:
 #include <stdatomic.h>
 #include <stdio.h>
 
-#define FACE_POINTS 48
+// 0x39A0's clip buffers hold 50 vertices; a pass can at most double them.
+#define CLIP_CAPACITY 50
+#define FACE_POINTS (2 * CLIP_CAPACITY)
 #define ONE 0x3F800000u
 #define MINUS_ONE 0xBF800000u
 #define EPSILON 0x3727C5ACu       // 1e-5
@@ -194,7 +196,8 @@ static HAZE_SPU_FLOAT_TARGET int clip(const __m128i* in, int count, __m128i* out
 // 0x39A0: transform the face's vertices by the matrix (implicit w of 1),
 // clip against x <= w, -x <= w, y <= w, -y <= w and z <= w, then project.
 // The translation projects and returns the fourth pass's polygon: the fifth
-// pass's output only decides whether anything is left.
+// pass's output only decides whether anything is left. Returns -1 when a pass
+// would overrun the translation's buffers, whose overlap is not modelled.
 static HAZE_SPU_FLOAT_TARGET int face_points(const spu_context* ctx, uint32_t matrix, uint32_t vertices,
                                             uint32_t indices, int32_t count, face_point* points)
 {
@@ -210,13 +213,20 @@ static HAZE_SPU_FLOAT_TARGET int face_points(const spu_context* ctx, uint32_t ma
                             haze_spu_vfma(m1, _mm_shuffle_epi32(v, 0x55), m3));
     }
     int n = clip(a, count, b, 0, ONE);
+    if (n > CLIP_CAPACITY) return -1;
     if (n <= 2) return 0;
     n = clip(b, n, a, 0, MINUS_ONE);
+    if (n > CLIP_CAPACITY) return -1;
     if (n <= 2) return 0;
     n = clip(a, n, b, 1, ONE);
+    if (n > CLIP_CAPACITY) return -1;
     if (n <= 2) return 0;
     n = clip(b, n, a, 1, MINUS_ONE);
-    if (n <= 2 || clip(a, n, NULL, 2, ONE) <= 2) return 0;
+    if (n > CLIP_CAPACITY) return -1;
+    if (n <= 2) return 0;
+    const int remaining = clip(a, n, NULL, 2, ONE);
+    if (remaining > CLIP_CAPACITY) return -1;
+    if (remaining <= 2) return 0;
     // 0x41B0: x/w and -y/w (0 when w is within 1e-5 of 0), and w/z for depth.
     for (int i = 0; i < n; ++i) {
         const uint32_t x = lane(a[i], 0), y = lane(a[i], 1), z = lane(a[i], 2), w = lane(a[i], 3);
@@ -237,31 +247,28 @@ static inline HAZE_SPU_FLOAT_TARGET uint32_t snap(uint32_t c, uint32_t half)
     return haze_spu_fm(haze_spu_csflt(fixed), 0x3D800000u);
 }
 
+// The SPU compiler's floor and ceiling: through an integer below 2^23, the
+// value itself above.
+static inline HAZE_SPU_FLOAT_TARGET uint32_t floor_or_ceil(uint32_t v, int ceiling)
+{
+    const uint32_t t = haze_spu_cflts(v);
+    const int small = haze_spu_fcmgt(0x4B000000u, v);
+    const uint32_t whole = small ? haze_spu_csflt(t) : v;
+    if (ceiling) return spu_float_gt(v, whole) ? (small ? haze_spu_csflt(t + 1) : v) : whole;
+    return spu_float_gt(whole, v) ? (small ? haze_spu_csflt(t - 1) : v) : whole;
+}
+
 // 0x4268: an edge from a to b. The first row is floor(a.y), or ceil(a.y)
 // when `ceiling`; the row count runs to ceil(b.y).
 static HAZE_SPU_FLOAT_TARGET face_edge edge(const face_point* a, const face_point* b, int ceiling,
                                             uint32_t dzdx, uint32_t dzdy)
 {
     face_edge e;
-    const uint32_t ya = a->y, ta = haze_spu_cflts(ya);
-    const int small_a = haze_spu_fcmgt(0x4B000000u, ya);
-    const uint32_t whole = small_a ? haze_spu_csflt(ta) : ya;
-    uint32_t start;
-    if (ceiling) {
-        const uint32_t next = small_a ? haze_spu_csflt(ta + 1) : ya;
-        start = spu_float_gt(ya, whole) ? next : whole;
-    } else {
-        const uint32_t next = small_a ? haze_spu_csflt(ta - 1) : ya;
-        start = spu_float_gt(whole, ya) ? next : whole;
-    }
-    e.y = (int32_t)haze_spu_cflts(start);
-    const uint32_t yb = b->y, tb = haze_spu_cflts(yb);
-    const int small_b = haze_spu_fcmgt(0x4B000000u, yb);
+    const uint32_t ya = a->y, yb = b->y;
+    e.y = (int32_t)haze_spu_cflts(floor_or_ceil(ya, ceiling));
     const uint32_t dy = haze_spu_fs(yb, ya);
     const uint32_t prestep = haze_spu_fs(haze_spu_csflt((uint32_t)e.y), ya);
-    const uint32_t whole_b = small_b ? haze_spu_csflt(tb) : yb;
-    const uint32_t end = spu_float_gt(yb, whole_b) ? (small_b ? haze_spu_csflt(tb + 1) : yb) : whole_b;
-    e.rows = (int32_t)(haze_spu_cflts(end) - (uint32_t)e.y);
+    e.rows = (int32_t)(haze_spu_cflts(floor_or_ceil(yb, 1)) - (uint32_t)e.y);
     const uint32_t dx = haze_spu_fs(b->x, a->x);
     if (spu_float_gt(dy, 0x34000000u)) {
         e.x = haze_spu_fa(a->x, haze_spu_divide(haze_spu_fm(prestep, dx), dy));
@@ -387,44 +394,204 @@ static HAZE_SPU_FLOAT_TARGET int triangle(const spu_context* ctx, const face_poi
     return result;
 }
 
-static HAZE_SPU_FLOAT_TARGET uint32_t face_test(const spu_context* ctx)
+// The prologue's link save in the caller's frame, these functions' one store
+// above r1.
+static void save_link(spu_context* ctx)
 {
-    const u128* gpr = ctx->gpr;
-    face_point points[FACE_POINTS];
-    const int n = face_points(ctx, gpr[5]._u32[0], gpr[6]._u32[0], gpr[7]._u32[0], (int32_t)gpr[8]._u32[0],
-                              points);
-    for (int k = 2; k < n; ++k)
-        if (triangle(ctx, points, 0, (uint32_t)k - 1, (uint32_t)k, gpr[9]._u32[0], gpr[10]._u32[0],
-                     gpr[11]._u32[0], gpr[12]._u32[0]) == 1)
-            return 2;
-    return 0;
-}
-
-int haze_img40_face_test(spu_context* ctx)
-{
-    // Each clip pass adds at most one vertex to the face.
-    if (!spu_float_native_active() || !haze_spu_region_ready(ctx) ||
-        (int32_t)ctx->gpr[8]._u32[0] > FACE_POINTS - 8)
-        return 0;
-    // The link save in the caller's frame is the function's one store above r1.
     uint8_t* link = (uint8_t*)quad(ctx, ctx->gpr[1]._u32[0] + 0x10);
     for (int i = 0; i < 4; ++i) {
         const uint32_t word = ctx->gpr[0]._u32[i];
         link[4 * i] = (uint8_t)(word >> 24); link[4 * i + 1] = (uint8_t)(word >> 16);
         link[4 * i + 2] = (uint8_t)(word >> 8); link[4 * i + 3] = (uint8_t)word;
     }
-    const uint32_t result = face_test(ctx);
+}
+
+static inline void finish_return(spu_context* ctx)
+{
+    ctx->pc = ctx->gpr[0]._u32[0];
+    if (ctx->host_depth == 0) g_spu_trampoline_fn = spu_indirect_branch;
+}
+
+static inline int native_ready(const spu_context* ctx, int32_t count)
+{
+    return spu_float_native_active() && haze_spu_region_ready(ctx) && count <= CLIP_CAPACITY;
+}
+
+int haze_img40_face_test(spu_context* ctx)
+{
+    const u128* gpr = ctx->gpr;
+    if (!native_ready(ctx, (int32_t)gpr[8]._u32[0])) return 0;
+    face_point points[FACE_POINTS];
+    const int n = face_points(ctx, gpr[5]._u32[0], gpr[6]._u32[0], gpr[7]._u32[0], (int32_t)gpr[8]._u32[0],
+                              points);
+    if (n < 0) return 0;
+    save_link(ctx);
+    uint32_t result = 0;
+    for (int k = 2; k < n && !result; ++k)
+        if (triangle(ctx, points, 0, (uint32_t)k - 1, (uint32_t)k, gpr[9]._u32[0], gpr[10]._u32[0],
+                     gpr[11]._u32[0], gpr[12]._u32[0]) == 1)
+            result = 2;
     for (int i = 0; i < 4; ++i) ctx->gpr[3]._u32[i] = result;
     // Diagnostics treat the first culling pass as the start of gameplay.
     static atomic_int s_reported;
     if (!atomic_load_explicit(&s_reported, memory_order_relaxed) && !atomic_exchange(&s_reported, 1))
         fprintf(stderr, "[haze-img40-face] host face test running\n");
-    ctx->pc = ctx->gpr[0]._u32[0];
-    if (ctx->host_depth == 0) g_spu_trampoline_fn = spu_indirect_branch;
+    finish_return(ctx);
+    return 1;
+}
+
+// 0x51A8's chain edge (0x3118): from vertex i towards j, one step per row
+// down: x and depth deltas, start, and the row count trunc(y_i - y_j).
+typedef struct { uint32_t dx, dz, x, z, y; int32_t rows; } occluder_edge;
+
+static HAZE_SPU_FLOAT_TARGET occluder_edge chain_edge(const face_point* p, int32_t i, int32_t j)
+{
+    occluder_edge e;
+    e.x = p[i].x;
+    e.y = p[i].y;
+    e.z = p[i].z;
+    e.rows = (int32_t)haze_spu_cflts(haze_spu_fs(p[i].y, p[j].y));
+    e.dx = e.dz = 0;
+    if (e.rows > 0) {
+        const uint32_t rows = haze_spu_csflt((uint32_t)e.rows);
+        e.dx = haze_spu_divide(haze_spu_fs(p[j].x, e.x), rows);
+        e.dz = haze_spu_divide(haze_spu_fs(p[j].z, e.z), rows);
+    }
+    return e;
+}
+
+static inline HAZE_SPU_FLOAT_TARGET void step_edge(occluder_edge* e)
+{
+    e->y = haze_spu_fs(e->y, ONE);
+    e->rows -= 1;
+    e->x = haze_spu_fa(e->x, e->dx);
+    e->z = haze_spu_fa(e->z, e->dz);
+}
+
+// 0x3270 and 0x32C0: the neighbouring vertex, wrapping.
+static inline int32_t before(int32_t i, int32_t n) { return i - 1 > -1 ? i - 1 : n - 1; }
+static inline int32_t after(int32_t i, int32_t n) { return n > i + 1 ? i + 1 : 0; }
+
+static inline int level(uint32_t a, uint32_t b) { return spu_float_canonical(a) == spu_float_canonical(b); }
+
+#define OCCLUSION_DEPTH 0x8000u     // 256 floats per row
+#define ROW_WIDTH 0x43800000u       // 256.0
+
+// 0x56C0: one row from ceil(left.x) to floor(right.x), clamped to the row,
+// keeping the larger of the buffer and the depth stepped across the span.
+// The start depth is left.z even when the start is clamped.
+static HAZE_SPU_FLOAT_TARGET void fill_row(spu_context* ctx, const occluder_edge* left,
+                                           const occluder_edge* right, uint32_t row)
+{
+    const uint32_t start = floor_or_ceil(left->x, 1);
+    int32_t count = (int32_t)haze_spu_cflts(haze_spu_fs(floor_or_ceil(right->x, 0), start)) + 1;
+    const uint32_t span = haze_spu_csflt((uint32_t)count);
+    const uint32_t step = haze_spu_divide(haze_spu_fs(right->z, left->z), span);
+    if (!spu_float_gt(ROW_WIDTH, start) || count <= 0) return;
+    const uint32_t first = spu_float_gt(0, start) ? 0 : start;
+    if (spu_float_gt(haze_spu_fa(first, span), ROW_WIDTH))
+        count = (int32_t)haze_spu_cflts(haze_spu_fs(ROW_WIDTH, first));
+    if (!count) return;
+    const uint32_t offset = haze_spu_fm(haze_spu_csflt(row), 0x43000000u);
+    uint32_t at = OCCLUSION_DEPTH + (haze_spu_cflts(haze_spu_fa(offset, offset)) << 2) +
+                  (haze_spu_cflts(first) << 2);
+    uint32_t z = left->z;
+    uint32_t remaining = (uint32_t)count;
+    do {
+        const uint32_t depth = load_rotated(ctx, at, at);
+        store_word(ctx, at, at, spu_float_gt(depth, z) ? depth : z);
+        z = haze_spu_fa(z, step);
+        at += 4;
+    } while (--remaining);
+}
+
+// 0x51A8: rasterize the projected occluder polygon into the depth buffer,
+// rows from the highest y down. Each chain starts at the end of the run of
+// vertices level with the peak, the left one walking backwards.
+static HAZE_SPU_FLOAT_TARGET void occluder_fill(spu_context* ctx, face_point* p, int32_t n, uint32_t top,
+                                                uint32_t height)
+{
+    if (n <= 2) return;
+    for (int32_t i = 0; i < n; ++i) {
+        p[i].x = snap(p[i].x, 0x43000000u);
+        p[i].y = snap(p[i].y, 0x43000000u);
+    }
+    int32_t high = 0, low = 0;
+    for (int32_t i = 1; i < n; ++i) {
+        const uint32_t y = p[i].y;
+        const int higher = spu_float_gt(y, p[high].y), lower = spu_float_gt(p[low].y, y);
+        if (higher) high = i;
+        if (lower) low = i;
+    }
+    const uint32_t peak = p[high].y;
+    int32_t left = high, right = high;
+    int32_t at = before(high, n);
+    if (at == high) return;
+    if (level(p[at].y, peak))
+        for (;;) {
+            const int32_t next = before(at, n);
+            if (next == high) return;
+            if (!level(p[next].y, peak)) { left = at; break; }
+            at = next;
+        }
+    at = after(high, n);
+    if (at == high) return;
+    if (level(p[at].y, peak))
+        for (;;) {
+            const int32_t next = after(at, n);
+            if (next == high) return;
+            if (!level(p[next].y, peak)) { right = at; break; }
+            at = next;
+        }
+    const int32_t rows = (int32_t)haze_spu_cflts(haze_spu_fs(floor_or_ceil(peak, 0), floor_or_ceil(p[low].y, 1)));
+    if (rows <= 0) return;
+    int32_t left_next = before(left, n), right_next = after(right, n);
+    occluder_edge a = chain_edge(p, left, left_next), b = chain_edge(p, right, right_next);
+    const int32_t bottom = (int32_t)(top + height);
+    for (int32_t row = 0;; ++row) {
+        const int32_t y = (int32_t)haze_spu_cflts(a.y);
+        if (!((int32_t)top > y) && bottom > y) fill_row(ctx, &a, &b, (uint32_t)y - top);
+        if (rows + 1 == row) return;
+        if (a.rows) {
+            step_edge(&a);
+        } else {
+            const int32_t to = before(left_next, n);
+            a = chain_edge(p, left_next, to);
+            left_next = to;
+        }
+        if (b.rows) {
+            step_edge(&b);
+        } else {
+            const int32_t to = after(right_next, n);
+            b = chain_edge(p, right_next, to);
+            right_next = to;
+        }
+    }
+}
+
+int haze_img40_occluder(spu_context* ctx)
+{
+    const u128* gpr = ctx->gpr;
+    if (!native_ready(ctx, (int32_t)gpr[6]._u32[0])) return 0;
+    face_point points[FACE_POINTS];
+    const int n = face_points(ctx, gpr[3]._u32[0], gpr[4]._u32[0], gpr[5]._u32[0], (int32_t)gpr[6]._u32[0],
+                              points);
+    if (n < 0) return 0;
+    save_link(ctx);
+    if (n) occluder_fill(ctx, points, n, gpr[7]._u32[0], gpr[8]._u32[0]);
+    // The epilogue leaves its frame size in r3.
+    for (int i = 0; i < 4; ++i) ctx->gpr[3]._u32[i] = 672;
+    finish_return(ctx);
     return 1;
 }
 #else
 int haze_img40_face_test(spu_context* ctx)
+{
+    (void)ctx;
+    return 0;
+}
+
+int haze_img40_occluder(spu_context* ctx)
 {
     (void)ctx;
     return 0;
