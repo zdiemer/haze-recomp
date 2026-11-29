@@ -1,9 +1,11 @@
 """Route image 41's track key search to host code (port/haze_img41_native.c).
 
 Image 41 is the animation job the simulation forks twelve ways each frame and
-waits for. Per track, 0x8640 binary searches the key times, decoding each probe
-through 0x7450's seven-way key-format switch: about a fifth of the image's
-work. The translated body stays as the fallback for active diagnostic hooks.
+waits for. Per animation track, 0x96A8 looks up its position and rotation
+tracks and samples each through 0x93A8, which finds the bracketing keys (0x8640 binary searches
+the key times through 0x7450's seven-way key-format switch), decodes both key
+values through 0x8ED8's seven-way value switch and blends them. The translated
+bodies stay as the fallback for active diagnostic hooks.
 -SpuNativeValidate builds run both and compare every call.
 """
 import hashlib
@@ -11,7 +13,11 @@ import re
 
 IMAGE_DIGEST = '3418cb5caed4c1668ab0bc099c41b75961d389d822c7d2a3d4f711468feae909'
 PREFIX = 'spu_0040_at_00F21800_spu_func_'
-SITES = {'00008640': 'haze_img41_key_search'}
+SITES = {
+    '00008640': 'haze_img41_key_search',
+    '000093A8': 'haze_img41_track_sample',
+    '000096A8': 'haze_img41_track_pose',
+}
 
 
 def patch(source):
