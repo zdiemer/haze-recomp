@@ -30,6 +30,13 @@ static inline int haze_spu_region_ready(const spu_context* ctx)
 void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*, unsigned),
                               void (*fused)(spu_context*, unsigned), unsigned entry, uint32_t pc,
                               const uint32_t* dead);
+
+// The same for host code standing in for a whole function (entry to
+// return): runs the translation to the link, then `native`, and compares
+// r0, r1, r3 and r80 up, the local store outside the `stack` bytes below r1,
+// and the return state. `native` returns 0 when it declined to run.
+void haze_spu_function_validate(spu_context* ctx, void (*translated)(spu_context*),
+                                int (*native)(spu_context*), uint32_t pc, uint32_t stack);
 #endif
 
 #ifdef __cplusplus

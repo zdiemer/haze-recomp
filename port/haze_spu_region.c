@@ -82,6 +82,76 @@ void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*,
         fprintf(stderr, "[spu-region] validated %lu calls, %lu mismatches\n",
                 calls, atomic_load(&s_mismatches));
 }
+
+static int preserved(unsigned r) { return r == 0 || r == 1 || r == 3 || r >= 80; }
+
+void haze_spu_function_validate(spu_context* ctx, void (*translated)(spu_context*),
+                                int (*native)(spu_context*), uint32_t pc, uint32_t stack)
+{
+    // Regions inside the translated function validate themselves with the
+    // buffers above, so this keeps its own.
+    static SPU_THREAD_LOCAL uint8_t* s_call_input;
+    static SPU_THREAD_LOCAL uint8_t* s_call_output;
+    static SPU_THREAD_LOCAL int s_validating;
+    static SPU_THREAD_LOCAL unsigned s_skip;
+    if (s_validating || (s_skip++ & 15u)) {
+        if (!native(ctx)) translated(ctx);
+        return;
+    }
+    if (!s_call_input) {
+        s_call_input = (uint8_t*)malloc(SPU_LS_SIZE);
+        s_call_output = (uint8_t*)malloc(SPU_LS_SIZE);
+        if (!s_call_input || !s_call_output) abort();
+    }
+    u128 input_gpr[128], output_gpr[128];
+    void (*const trampoline)(spu_context*) = g_spu_trampoline_fn;
+    const uint32_t input_pc = ctx->pc, link = ctx->gpr[0]._u32[0];
+    memcpy(input_gpr, ctx->gpr, sizeof input_gpr);
+    memcpy(s_call_input, ctx->ls, SPU_LS_SIZE);
+
+    // The caller drains to the link; do it here so each run completes.
+    s_validating = 1;
+    translated(ctx);
+    spu_drain_call(ctx, link);
+    const uint32_t output_pc = ctx->pc;
+    void (*const output_trampoline)(spu_context*) = g_spu_trampoline_fn;
+    memcpy(output_gpr, ctx->gpr, sizeof output_gpr);
+    memcpy(s_call_output, ctx->ls, SPU_LS_SIZE);
+
+    memcpy(ctx->gpr, input_gpr, sizeof input_gpr);
+    memcpy(ctx->ls, s_call_input, SPU_LS_SIZE);
+    ctx->pc = input_pc;
+    g_spu_trampoline_fn = trampoline;
+    const int ran = native(ctx);
+    if (ran) spu_drain_call(ctx, link);
+    s_validating = 0;
+
+    if (ran) {
+        const uint32_t top = input_gpr[1]._u32[0] & SPU_LS_MASK;
+        const uint32_t bottom = top > stack ? top - stack : 0;
+        unsigned r = 0;
+        while (r < 128 && (!preserved(r) || !memcmp(&ctx->gpr[r], &output_gpr[r], sizeof(u128)))) ++r;
+        size_t at;
+        if (r < 128)
+            report(ctx, pc, "register", r);
+        else if ((at = first_difference(ctx->ls, s_call_output, bottom)) != bottom)
+            report(ctx, pc, "local store", at);
+        else if ((at = first_difference(ctx->ls + top, s_call_output + top, SPU_LS_SIZE - top)) !=
+                 SPU_LS_SIZE - top)
+            report(ctx, pc, "local store", top + at);
+        else if (ctx->pc != output_pc || g_spu_trampoline_fn != output_trampoline)
+            report(ctx, pc, "return state", 0);
+    }
+    memcpy(ctx->gpr, output_gpr, sizeof output_gpr);
+    memcpy(ctx->ls, s_call_output, SPU_LS_SIZE);
+    ctx->pc = output_pc;
+    g_spu_trampoline_fn = output_trampoline;
+
+    const unsigned long calls = atomic_fetch_add(&s_calls, 1) + 1;
+    if ((calls & 0xFFFFu) == 0)
+        fprintf(stderr, "[spu-region] validated %lu calls, %lu mismatches\n",
+                calls, atomic_load(&s_mismatches));
+}
 #else
 // Translation units must not be empty.
 typedef int haze_spu_region_unused;

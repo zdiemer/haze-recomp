@@ -23,6 +23,20 @@ int haze_img40_edge_search(spu_context* ctx);
 // register n: r2-r26 except r18, and r53-r79.
 #define HAZE_IMG40_EDGES_DEAD { 0x07FBFFFCu, 0xFFE00000u, 0x0000FFFFu, 0u }
 
+// Image 40's occludee face test (0x49F0) as host code, from entry to
+// return. It transforms one face of an object's bounds, clips it to the view
+// volume, rasterizes it as a triangle fan and returns 2 in r3 when a pixel is
+// nearer than the depth buffer, else 0. Its callers read only r1, r3 and r80
+// up afterwards (a context-sensitive liveness pass over the image), so the
+// volatile registers and its scratch below r1 are left as they were. The
+// arithmetic is the SPU's (haze_spu_float.h), which needs AVX-512F; returns 0
+// without running when that or the region conditions are unavailable.
+int haze_img40_face_test(spu_context* ctx);
+
+// The translated 0x49F0 uses this much stack below r1: its frame and
+// 0x39A0's.
+#define HAZE_IMG40_FACE_STACK 0x940u
+
 #ifdef __cplusplus
 }
 #endif

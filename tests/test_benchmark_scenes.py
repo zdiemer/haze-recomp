@@ -11,6 +11,11 @@ from diagnostics import capture_scene, run_timedemo
 
 
 class BenchmarkScenes(unittest.TestCase):
+    def test_gameplay_marker(self):
+        self.assertTrue(run_timedemo.gameplay_started('x\n[haze-img40-face] host face test running\n'))
+        self.assertTrue(run_timedemo.gameplay_started('[haze-native-cursor-mode] enabled=1 qpc=5\n'))
+        self.assertFalse(run_timedemo.gameplay_started('[haze-native-cursor-mode] enabled=0 qpc=5\n'))
+
     def test_archives_contain_only_save_state(self):
         scenes = run_timedemo.scenes()
         self.assertIn('later', scenes)
