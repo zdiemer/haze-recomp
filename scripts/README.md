@@ -17,6 +17,7 @@ Use `python scripts/diagnose.py --help` to list diagnostics and append
 | Inspect captures and performance | `diagnose.py <command>` |
 | Native microbenchmarks | `benchmark.ps1 <benchmark>` |
 | Frame-locked gameplay benchmark | `diagnose.py timedemo-run` / `timedemo-ab` / `timedemo`; see [benchmark clock](../docs/benchmark-clock.md) |
+| Record chapter-start benchmark scenes | `diagnose.py scene-capture <chapter>... \| all`; see [benchmark clock](../docs/benchmark-clock.md#chapter-scenes) |
 | Browser development | `bootstrap-wasm.py`, `build-wasm.ps1`, `serve-wasm.py`, `playtest-wasm.py` |
 | Package releases | `build-release.ps1`, `publish-release.ps1`; see [release documentation](../docs/releasing.md) |
 | Asset maintenance | `haze_pak.py`, `import-input-prompts.py`, `build-icon.ps1` |

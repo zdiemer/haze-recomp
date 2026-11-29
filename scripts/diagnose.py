@@ -33,6 +33,7 @@ COMMANDS = {
     'timedemo': ('compare_timedemo', 'Compare frame-locked benchmark runs'),
     'timedemo-run': ('run_timedemo', 'Run one frame-locked benchmark scene'),
     'timedemo-ab': ('ab_timedemo', 'ABBA-compare two builds on a benchmark scene'),
+    'scene-capture': ('capture_scene', 'Record benchmark scenes at campaign chapter starts'),
     'capture': ('capture_sequence', 'Request consecutive native frame readbacks'),
     'detach-pad': ('detach_pad_file', 'Detach diagnostic PAD_FILE input with acknowledgement'),
     'native-cpu': ('profile_native_cpu', 'Sample native Windows threads and stacks'),
