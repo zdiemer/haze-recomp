@@ -1,0 +1,39 @@
+#ifndef HAZE_SPU_REGION_H
+#define HAZE_SPU_REGION_H
+
+// Support for lifted SPU loop regions fused into one host function by
+// scripts/patches/spu_region.py.
+
+#include "spu_helpers.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// A fused region skips the drain loop between its members, which is where
+// interrupts are taken and diagnostic hooks observe each hop. Run it only
+// when none of those can act; otherwise the member's original body runs.
+static inline int haze_spu_region_ready(const spu_context* ctx)
+{
+    return !ctx->int_enable && !ctx->policy_mode && ctx->ls == ctx->ls_store &&
+           g_spu_ls_probe == 0 && g_spu_smc_watch == 0 && g_spu_ls_watch_n == 0 &&
+           g_yz_lockstep_on == 0;
+}
+
+#ifdef HAZE_SPU_REGION_VALIDATE
+// Diagnostic builds (-DHAZE_SPU_NATIVE_VALIDATE=ON) run every sixteenth
+// region entry twice, translated member by member first, and compare all
+// registers, the local store and the exit state. The game keeps the
+// translated result. Host code standing in for a region may leave the
+// registers in dead (bit n of word n/32 for register n, or NULL for none)
+// stale; they are not compared.
+void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*, unsigned),
+                              void (*fused)(spu_context*, unsigned), unsigned entry, uint32_t pc,
+                              const uint32_t* dead);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
