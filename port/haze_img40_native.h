@@ -37,6 +37,16 @@ int haze_img40_face_test(spu_context* ctx);
 // 0x39A0's.
 #define HAZE_IMG40_FACE_STACK 0x940u
 
+// Image 40's occluder polygon (0x5830) as host code: the same transform,
+// clip and projection as the face test, then 0x51A8's scan conversion into
+// the depth buffer at 0x8000, keeping the larger depth per pixel. Its caller
+// reads only r1 and r84 up afterwards; the host code leaves r3 as the
+// epilogue does. Same conditions as the face test.
+int haze_img40_occluder(spu_context* ctx);
+
+// 0x5830's frame and 0x39A0's.
+#define HAZE_IMG40_OCCLUDER_STACK 0x900u
+
 #ifdef __cplusplus
 }
 #endif

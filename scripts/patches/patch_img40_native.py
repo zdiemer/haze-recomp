@@ -55,6 +55,9 @@ FUNCTIONS = {
     # Occludee face test: transform, clip, rasterize and depth-test one face
     # of an object's bounds. Its callees include the clip regions above.
     0x49F0: ('haze_img40_face_test', 'HAZE_IMG40_FACE_STACK'),
+    # Occluder polygon: the same transform and clip, then a scan conversion
+    # that keeps the larger depth per pixel.
+    0x5830: ('haze_img40_occluder', 'HAZE_IMG40_OCCLUDER_STACK'),
 }
 
 
