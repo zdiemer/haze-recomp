@@ -20,7 +20,7 @@ REG = r'ctx->gpr\[(\d+)\]'
 ASSIGN = re.compile(r'ctx->gpr\[(\d+)\] = (spu_\w+)\((.*)\);$')
 STORE = re.compile(r'spu_ls_write128\(ctx, ctx->gpr\[(\d+)\]\._u32\[0\] \+ (0x[0-9A-Fa-f]+), ctx->gpr\[(\d+)\]\);$')
 ADDRESS = re.compile(r'ctx, ctx->gpr\[(\d+)\]\._u32\[0\] \+ (?:(0x[0-9A-Fa-f]+)|ctx->gpr\[(\d+)\]\._u32\[0\])$')
-BRANCH = re.compile(r'if \(ctx->gpr\[(\d+)\]\._u32\[0\] != 0\) goto (loc_[0-9A-F]+);$')
+BRANCH = re.compile(r'if \(ctx->gpr\[(\d+)\]\._u32\[0\] (!=|==) 0\) goto (loc_[0-9A-F]+);$')
 EXIT = re.compile(r'\{ ctx->pc = (0x[0-9A-F]+); g_spu_trampoline_fn = (\w+); return; \}$')
 IGNORED = ('/* nop */;', '/* branch hint (ignored) */;')
 
@@ -39,7 +39,7 @@ def parse(function):
     match = re.match(r'void (\w+)\(spu_context\* ctx\) \{$', header)
     if not match or lines[1] != match.group(1).split('_spu_func_')[1].join(('loc_', ':')) or lines[-1] != '}':
         raise ValueError('Unexpected loop function shape')
-    ops, branch, exit_line = [], None, None
+    ops, branch, exit_line, continue_on = [], None, None, None
     for line in lines[2:-1]:
         if not line or line in IGNORED:
             continue
@@ -49,9 +49,9 @@ def parse(function):
             exit_line = line
             continue
         if m := BRANCH.match(line):
-            if m.group(2) + ':' != lines[1]:
+            if m.group(3) + ':' != lines[1]:
                 raise ValueError('Loop branch does not target the entry')
-            branch = int(m.group(1))
+            branch, continue_on = int(m.group(1)), m.group(2)
             continue
         if m := STORE.match(line):
             ops.append(Op('store', args=(int(m.group(1)), int(m.group(3))), imm=int(m.group(2), 16), line=line))
@@ -85,14 +85,15 @@ def parse(function):
         ops.append(Op('op', dest, name, regs, imm, line))
     if branch is None or exit_line is None:
         raise ValueError('Loop branch or exit is missing')
-    return match.group(1), ops, branch, exit_line
+    return match.group(1), ops, branch, exit_line, continue_on
 
 
 ARITY = {'spu_fa': (2, False), 'spu_fs': (2, False), 'spu_fm': (2, False), 'spu_fma': (3, False),
          'spu_fnms': (3, False), 'spu_csflt': (1, True), 'spu_cuflt': (1, True), 'spu_cflts': (1, True),
          'spu_shufb': (3, False), 'spu_rotqbyi': (1, True), 'spu_shli': (1, True), 'spu_andi': (1, True),
          'spu_ai': (1, True), 'spu_a': (2, False), 'spu_and': (2, False), 'spu_andc': (2, False),
-         'spu_or': (2, False), 'spu_xor': (2, False), 'spu_selb': (3, False), 'spu_cgt': (2, False)}
+         'spu_or': (2, False), 'spu_xor': (2, False), 'spu_selb': (3, False), 'spu_cgt': (2, False),
+         'spu_ceq': (2, False), 'spu_fcgt': (2, False)}
 
 
 def scale(power):
@@ -149,6 +150,11 @@ def expression(op, values, controls):
     if n == 'spu_xor': return f'_mm_xor_si128({a[0]}, {a[1]})'
     if n == 'spu_selb': return f'_mm_ternarylogic_epi32({a[2]}, {a[1]}, {a[0]}, 0xCA)'
     if n == 'spu_cgt': return f'_mm_cmpgt_epi32({a[0]}, {a[1]})'
+    if n == 'spu_ceq': return f'_mm_cmpeq_epi32({a[0]}, {a[1]})'
+    # Exact SPU compare through an ordering key rather than a host float
+    # compare: the SPU has no NaN or infinity and compares denormals as zero.
+    if n == 'spu_fcgt':
+        return f'_mm_cmpgt_epi32(haze_job0_simd_fkey({a[0]}), haze_job0_simd_fkey({a[1]}))'
     raise ValueError('Unsupported operation: ' + op.line)
 
 
@@ -158,7 +164,9 @@ def kernel(function, name, step_name):
     `name(ctx)` returns 0 without side effects when a call-level precondition
     fails, otherwise 1 plus the number of iterations repeated by the step.
     """
-    entry, ops, branch, exit_line = parse(function)
+    entry, ops, branch, exit_line, continue_on = parse(function)
+    # The loop repeats while its condition word is (continue_on) zero.
+    repeats = lambda value: f'haze_job0_simd_word({value}) {continue_on} 0'
     for op in ops:
         if op.kind == 'op':
             count, has_imm = ARITY.get(op.name, (None, None))
@@ -216,7 +224,7 @@ def kernel(function, name, step_name):
     emit = out.append
     body = function[function.index('\n') + 1:function.rindex('}')]
     body = body[body.index('\n') + 1:]
-    loop_branch = body.index(f'if (ctx->gpr[{branch}]._u32[0] != 0) goto ')
+    loop_branch = body.index(f'if (ctx->gpr[{branch}]._u32[0] {continue_on} 0) goto ')
     step = body[:body.rindex('\n', 0, loop_branch) + 1]
     emit(f'static __attribute__((noinline)) void {step_name}(spu_context* ctx) {{\n{step}}}\n\n')
     emit(f'static HAZE_JOB0_SIMD_TARGET __attribute__((noinline)) unsigned {name}(spu_context* ctx) {{\n')
@@ -241,7 +249,7 @@ def kernel(function, name, step_name):
     for k, op in enumerate(ops):
         if k == first_store:
             if finals:
-                emit(f'        if (!haze_job0_simd_word(r{branch})) {{\n')
+                emit(f'        if (!({repeats(f"r{branch}")})) {{\n')
                 for d in sorted(finals):
                     r = ops[d].dest
                     emit(f'            r{r} = _mm_castps_si128(_mm_add_ps(_mm_castsi128_ps(r{r}), _mm_setzero_ps()));\n')
@@ -267,7 +275,7 @@ def kernel(function, name, step_name):
         if k in escapes:
             emit(f'        r{op.dest} = _mm_castps_si128(_mm_add_ps(_mm_castsi128_ps(r{op.dest}), _mm_setzero_ps()));\n')
             emit(f'        bad |= haze_job0_simd_special(r{op.dest});\n')
-    emit(f'    }} while (haze_job0_simd_word(r{branch}) != 0);\n')
+    emit(f'    }} while ({repeats(f"r{branch}")});\n')
     emit('    _mm_setcsr(csr);\n')
     for r in written:
         emit(f'    ctx->gpr[{r}] = haze_job0_simd_u(r{r});\n')

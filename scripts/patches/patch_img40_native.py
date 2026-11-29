@@ -1,11 +1,18 @@
-"""Image 40: native cursor pairs, then fused hot loop regions (spu_region.py).
+"""Image 40: native cursor pairs, fused loop regions, native search and SIMD loops.
 
 Image 40 is the game's software occlusion culler, one job per frame that the
 main thread waits for before submitting the scene. Where little else limits
 the frame (Cidade de Deus Defense, Las Palmas Sudorosas) its run time is the
 frame time. Its hottest loops step through a few small lifted functions per
-iteration; REGIONS lists the ones fused into single host functions.
+iteration; REGIONS lists the ones fused into single host functions
+(spu_region.py), NATIVE the one that runs as host code
+(port/haze_img40_native.c), and SIMD the depth-pyramid loops compiled to host
+SIMD (job0_simd.py). -SpuNativeValidate builds compare all of them with the
+translation.
 """
+import re
+
+from .job0_simd import kernel
 from .patch_native_cursor import patch as patch_cursor
 from .spu_region import fuse_region
 
@@ -44,12 +51,56 @@ NATIVE = {
 }
 
 
+# Depth-pyramid levels: straight-line compare/select/shuffle loops compiled to
+# host SIMD by job0_simd.py (exact; they do no float arithmetic).
+SIMD = (0x5A18, 0x5D30)
+
+
+def simd_site(source, address):
+    pattern = re.compile(r'^void ' + PREFIX + f'{address:08X}' + r'\(spu_context\* ctx\) \{\n(.*?)^\}\n',
+                         re.S | re.M)
+    matches = list(pattern.finditer(source))
+    if len(matches) != 1:
+        raise ValueError(f'Image-40 function {address:X} not found exactly once')
+    match = matches[0]
+    code, _ = kernel(match.group(0), f'img40_simd_{address:08X}', f'img40_step_{address:08X}')
+    a = f'{address:08X}'
+    replacement = (
+        f'static void img40_translated_{a}(spu_context* ctx) {{\n{match.group(1)}}}\n\n'
+        '#if defined(SPU_FLOAT_NATIVE_HOST)\n'
+        f'{code}\n'
+        '#ifdef HAZE_SPU_REGION_VALIDATE\n'
+        f'static void img40_simd_run_{a}(spu_context* ctx, unsigned entry) {{\n'
+        f'    (void)entry;\n    if (!img40_simd_{a}(ctx)) img40_translated_{a}(ctx);\n}}\n'
+        f'static void img40_translated_run_{a}(spu_context* ctx, unsigned entry) {{\n'
+        f'    (void)entry;\n    img40_translated_{a}(ctx);\n}}\n'
+        '#endif\n#endif\n\n'
+        f'void {PREFIX}{a}(spu_context* ctx) {{\n'
+        '#if defined(SPU_FLOAT_NATIVE_HOST)\n'
+        '    if (haze_spu_region_ready(ctx) && haze_job0_simd_supported() && spu_float_native_active()) {\n'
+        '#ifdef HAZE_SPU_REGION_VALIDATE\n'
+        f'        haze_spu_region_validate(ctx, img40_translated_run_{a}, img40_simd_run_{a}, 0u, 0x{address:X}u, NULL);\n'
+        '        return;\n'
+        '#else\n'
+        f'        if (img40_simd_{a}(ctx)) return;\n'
+        '#endif\n'
+        '    }\n'
+        '#endif\n'
+        f'    img40_translated_{a}(ctx);\n'
+        '}\n')
+    return source[:match.start()] + replacement + source[match.end():]
+
+
 def patch(source):
     source = patch_cursor(source)
     anchor = '#include "spu_helpers.h"\n'
     if source.count(anchor) != 1:
         raise ValueError('Image-40 include layout changed')
-    source = source.replace(anchor, anchor + '#include "haze_img40_native.h"\n', 1)
+    source = source.replace(anchor, anchor + '#include "haze_img40_native.h"\n'
+                            '#include "haze_spu_region.h"\n'
+                            '#if defined(SPU_FLOAT_NATIVE_HOST)\n#include "haze_job0_simd.h"\n#endif\n', 1)
     for name, members in REGIONS.items():
         source = fuse_region(source, PREFIX, members, name, NATIVE.get(name))
+    for address in SIMD:
+        source = simd_site(source, address)
     return source

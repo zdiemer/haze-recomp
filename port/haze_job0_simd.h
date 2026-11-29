@@ -87,6 +87,18 @@ HAZE_JOB0_SIMD_TARGET HAZE_JOB0_SIMD_INLINE __mmask8 haze_job0_simd_special(__m1
     return _mm_fpclass_ps_mask(_mm_castsi128_ps(value), HAZE_JOB0_SIMD_SPECIAL);
 }
 
+/* Signed ordering key for SPU float compares: an exponent-0 value (zero or
+ * denormal) is +0, and every other bit pattern is finite. */
+HAZE_JOB0_SIMD_TARGET HAZE_JOB0_SIMD_INLINE __m128i haze_job0_simd_fkey(__m128i value)
+{
+    const __m128i zero = _mm_cmpeq_epi32(_mm_and_si128(value, _mm_set1_epi32(0x7F800000)),
+                                         _mm_setzero_si128());
+    const __m128i canonical = _mm_andnot_si128(zero, value);
+    const __m128i sign = _mm_srai_epi32(canonical, 31);
+    const __m128i magnitude = _mm_and_si128(canonical, _mm_set1_epi32(0x7FFFFFFF));
+    return _mm_sub_epi32(_mm_xor_si128(magnitude, sign), sign);
+}
+
 /* SPU arithmetic never produces -0. */
 HAZE_JOB0_SIMD_TARGET HAZE_JOB0_SIMD_INLINE __m128i haze_job0_simd_zero(__m128i value)
 {
