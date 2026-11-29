@@ -88,8 +88,13 @@ rejected, its save is kept as
 Each capture copies the installed game data like a benchmark run (about 4 GB)
 and deletes it afterwards.
 
-Menu navigation is timed in wall-clock seconds. An occasional session misses
-it and never reaches gameplay; `timedemo-run` retries it once.
+Menu navigation follows the game's log where it can. On the benchmark clock the
+title's idle attract demo restarts every few seconds (menus run far faster than
+one virtual frame step per real frame), so START is pressed just after a
+skipped demo stops and again if another starts. The menu presses wait for the
+profile's two save-data reads, which take 25–35 s after START, and Continue
+Campaign must start a third. A session that misses a step is retried
+(`--attempts`, default 2); `--frames` dumps a frame before each press.
 
 ## Comparing runs
 

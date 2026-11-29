@@ -91,6 +91,32 @@ def benchmark_input(source, autoskip):
     return text
 
 
+def press_start(text, pad, wait):
+    """Press START on the title between skipped attract demos.
+
+    The title restarts its idle attract demo every few seconds on the
+    benchmark clock (menus run far faster than one virtual frame step per
+    real frame), and the auto-skip stops each one. START during a restart
+    only skips the demo, so press just after a stop and again if a new demo
+    starts instead of the profile loading.
+    """
+    deadline = time.monotonic()+150
+    while 'attract stop at' not in text():
+        if time.monotonic() > deadline:
+            raise NavigationError('attract demo never ran')
+        wait(.2)
+    for _ in range(8):
+        stops, deadline = text().count('attract stop at'), time.monotonic()+10
+        while text().count('attract stop at') == stops and time.monotonic() < deadline:
+            wait(.1)
+        wait(.8)
+        starts = text().count('attract start at')
+        pad('0x8', 1000); wait(6)
+        if text().count('attract start at') == starts:
+            return
+    raise NavigationError('START kept landing on the attract demo')
+
+
 def game_env(disc, firmware, private, input_config, pad_file):
     """A quiet, muted session on the private save, install and shader cache."""
     env = {key: value for key, value in os.environ.items()
@@ -141,6 +167,8 @@ def parse_args(argv=None):
     parser.add_argument('--sample', type=float, help='native-sample the producer for this many seconds from sweep start')
     parser.add_argument('--sample-all', action='store_true', help='sample every thread')
     parser.add_argument('--keep-intro', action='store_true', help='do not auto-skip logos and attract')
+    parser.add_argument('--frames', action='store_true',
+                        help='dump a frame before each menu press into local/timedemo/out/STEM-frames')
     parser.add_argument('--attempts', type=int, default=2, help='sessions to try when menu navigation misses')
     parser.add_argument('--env', action='append', default=[], metavar='KEY=VALUE',
                         help='extra environment for a diagnostic build (repeatable)')
@@ -190,6 +218,10 @@ def run(args):
         env[key] = value
     if args.producer_profile:
         env['HAZE_PRODUCER_PROFILE_CSV'] = f'{prefix}-producer.csv'
+    if args.frames:
+        Path(f'{prefix}-frames').mkdir()
+        env.update(LD_FRAME_DUMP=f'{prefix}-frames', LD_FRAME_DUMP_EVERY='1000000000',
+                   LD_FRAME_DUMP_TRIGGER=str(workdir/'frame.trigger'))
     if args.job_trace:
         env.update(HAZE_JOB_TRACE_CSV=f'{prefix}-jobs.csv', HAZE_JOB_PROFILE_CSV=f'{prefix}-job-profile.csv')
     Path(env['PAD_FILE']).write_text('0 0\n'); Path(env['HAZE_BENCHMARK_CAMERA_FILE']).write_text('0\n')
@@ -204,6 +236,8 @@ def run(args):
         return value.value
 
     def pad(value, polls=100):
+        if args.frames:
+            (workdir/'frame.trigger').write_text(value); time.sleep(.5)
         presses.append((qpc(), value, polls))
         Path(env['PAD_FILE']).write_text(f'{value} {polls}\n'); time.sleep(.25)
 
@@ -235,24 +269,35 @@ def run(args):
                     raise RuntimeError(f'game exited {child.returncode}')
                 time.sleep(.1)
 
-        # Menu navigation is wall-clock driven. The idle attract demo starts
-        # after the logos and is skipped; a press during that transition is
-        # lost, so press START once the title returns after the first attract.
-        # Then: Single Player, Continue Campaign, confirm the load.
-        deadline = time.monotonic()+150
-        while 'attract stop at' not in text():
+        # Menu navigation is wall-clock driven. Then: Single Player, Continue
+        # Campaign, confirm the load.
+        saves = text().count('name="savedata"')
+        press_start(text, pad, wait)
+        # START reads the profile on two save-data threads; the main menu
+        # follows. Its load time varies, so wait for it rather than a fixed time.
+        loaded, deadline = time.monotonic(), time.monotonic()+60
+        while text().count('name="savedata"') < saves+2:
             if time.monotonic() > deadline:
-                raise NavigationError('attract demo never ran')
+                raise NavigationError('the profile never loaded')
             wait(.2)
-        wait(5); pad('0x8', 1000); wait(30)
+        print(f'profile loaded {time.monotonic()-loaded:.1f} s after START', flush=True)
+        wait(8)
         for _ in range(3):
             pad('0x4000', 1000); wait(4)
         wait(2)
         pad('0x10'); wait(1); pad('0x4000'); wait(.5)
         Path(f'{prefix}-presses.json').write_text(json.dumps(presses))
+        # Continue Campaign reads the checkpoint on a third save-data thread.
+        deadline = time.monotonic()+30
+        while text().count('name="savedata"') < saves+3:
+            if time.monotonic() > deadline:
+                raise NavigationError('Continue Campaign did not load the checkpoint')
+            wait(.2)
         deadline = time.monotonic()+120
         while '[haze-native-cursor-mode] enabled=1 ' not in text():
             if time.monotonic() > deadline:
+                if args.frames:
+                    (workdir/'frame.trigger').write_text('end'); wait(3)
                 raise NavigationError('No initial gameplay camera')
             wait(.2)
         sys.path.insert(0, str(ROOT/'scripts'/'diagnostics'))
