@@ -18,10 +18,21 @@ extern "C" {
 // entry values; the only caller reads none of them before writing them.
 int haze_img41_key_search(spu_context* ctx);
 
+// 0x93A8: sample one track (key search, 0x8ED8 value decode, linear or
+// shorter-way quaternion blend, key cache update), the caller of 0x8640.
+// Same contract; its three callers read no volatile register but r3.
+int haze_img41_track_sample(spu_context* ctx);
+
+// 0x96A8: pose one track (0x7748 track lookup, weighted position and
+// normalized rotation through 0x93A8). Same contract; its callers read no
+// volatile register. Returns 0 for a track index past the animation's count.
+int haze_img41_track_pose(spu_context* ctx);
+
 #ifdef HAZE_IMG41_NATIVE_VALIDATE
 // Diagnostic builds (-SpuNativeValidate) run every call through the
 // translation first and the native function from the same state, compare the
-// state above and keep the translation's result.
+// state above and keep the translation's result. Calls nested inside a
+// validated call run the translation only.
 void haze_img41_validate(spu_context* ctx, void (*original)(spu_context*),
                          void (*native)(spu_context*), uint32_t root);
 #endif
