@@ -548,9 +548,11 @@ if(PORT_ENABLE_SPU)
         set(HAZE_CURSOR_SOURCE "${SPU_DIR}/spu_0039_at_00F1C100/spu_recomp.c")
         if(EXISTS "${HAZE_CURSOR_SOURCE}")
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
+            # Image 40 (occlusion culling): native cursor pairs and fused hot
+            # loop regions (haze_spu_region.h).
             set(HAZE_CURSOR_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_native_cursor/spu_recomp.c")
             add_custom_command(OUTPUT "${HAZE_CURSOR_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" native-cursor
+                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" img40-native
                     "${HAZE_CURSOR_SOURCE}" "${HAZE_CURSOR_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_CURSOR_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -653,6 +655,8 @@ add_executable(${PROJECT_NAME}
     haze_spu_triplet_copy.cpp
     haze_job13_native.cpp
     haze_img41_native.c
+    haze_spu_region.c
+    haze_img40_native.c
     haze_graphics.cpp
     haze_graphics_live.cpp
     haze_menu_pointer.cpp
@@ -700,6 +704,11 @@ if(SPU_SOURCES)
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_IMG41_PATCHED)
         set_property(SOURCE "${HAZE_IMG41_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"
             APPEND PROPERTY COMPILE_DEFINITIONS HAZE_IMG41_NATIVE_VALIDATE)
+    endif()
+    if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_CURSOR_PATCHED)
+        set_property(SOURCE "${HAZE_CURSOR_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_spu_region.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
+            APPEND PROPERTY COMPILE_DEFINITIONS HAZE_SPU_REGION_VALIDATE)
     endif()
     if(HAZE_SPU_BYTE_COMPARE)
         # Explicit experiment: these extra branches can change inlining.
