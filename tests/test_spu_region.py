@@ -88,6 +88,8 @@ static unsigned hops;
 void spu_ls_watch_slow(uint32_t a, int w, const uint8_t* p, uint32_t pc, uint32_t lr) {
     (void)a; (void)w; (void)p; (void)pc; (void)lr;
 }
+// The whole-function validator drains to the link; regions never call it.
+void spu_drain_call(spu_context* ctx, uint32_t return_pc) { (void)ctx; (void)return_pc; abort(); }
 
 static void put32(uint8_t* ls, uint32_t at, uint32_t value) {
     ls[at] = (uint8_t)(value >> 24); ls[at + 1] = (uint8_t)(value >> 16);

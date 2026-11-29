@@ -1,8 +1,11 @@
-"""Asset-free check of image 40's native shared-edge search on synthetic polygons.
+"""Asset-free checks of image 40's host code on synthetic inputs.
 
-The C function runs on a synthetic local store: a polygon list (vertex count
-then vertex indices per polygon), one flag word per polygon and an output
+The shared-edge search runs on a synthetic local store: a polygon list (vertex
+count then vertex indices per polygon), one flag word per polygon and an output
 area. A Python model of the search gives the expected pairs, r18 and exit.
+The face test's exact SPU arithmetic (haze_spu_float.h) is compared with the
+SDK's integer reference on random operands, and the face test itself runs on
+a square face against uniform depth buffers. Both need AVX-512F.
 """
 import os
 import shutil
@@ -14,6 +17,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from patches.patch_img40_native import PREFIX, replace_function
 
 POLYGONS = 0x1000   # r30: the first polygon record
 FLAGS = 0x2000      # r19: one word per polygon
@@ -47,6 +52,133 @@ int main(int argc, char** argv) {
         printf(" %u", (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]);
     }
     printf("\n");
+    return 0;
+}
+'''
+
+
+AVX512_CHECK = r'''
+#include <intrin.h>
+__attribute__((target("xsave"))) static int avx512f(void) {
+    int info[4];
+    __cpuidex(info, 1, 0);
+    if (!(info[2] & (1 << 27)) || (_xgetbv(0) & 0xE6) != 0xE6) return 0;
+    __cpuidex(info, 7, 0);
+    return (info[1] & (1 << 16)) != 0;
+}
+'''
+
+FLOAT_HARNESS = r'''
+#include "haze_spu_float.h"
+#include <stdio.h>
+''' + AVX512_CHECK + r'''
+int g_spu_float_native;
+
+static unsigned long long s_state = 0x9E3779B97F4A7C15ull;
+static uint32_t next(void) {
+    s_state ^= s_state << 13; s_state ^= s_state >> 7; s_state ^= s_state << 17;
+    return (uint32_t)s_state;
+}
+// Mostly ordinary values, with zero, tiny, extended-range and raw bit patterns.
+static uint32_t value(void) {
+    const uint32_t r = next(), mantissa = next() & 0x7FFFFFu;
+    uint32_t e;
+    switch (r & 7) {
+    case 0: e = 0; break;
+    case 1: e = 1 + (r >> 8) % 4; break;
+    case 2: e = 250 + (r >> 8) % 6; break;
+    case 3: return next();
+    default: e = 100 + (r >> 8) % 56; break;
+    }
+    return (r & 0x80000000u) | e << 23 | mantissa;
+}
+static unsigned long s_bad;
+static void check(const char* what, uint32_t got, uint32_t want, uint32_t a, uint32_t b, uint32_t c) {
+    if (got != want && s_bad++ < 8)
+        printf("%s(%08X, %08X, %08X) = %08X, want %08X\n", what, a, b, c, got, want);
+}
+static __m128i quad(const uint32_t* v) { return _mm_loadu_si128((const __m128i*)v); }
+
+HAZE_SPU_FLOAT_TARGET int main(void) {
+    if (!avx512f()) return 77;
+    const uint32_t S = 0x80000000u;
+    for (int i = 0; i < 1000000; ++i) {
+        uint32_t a[4], b[4], c[4], r[4];
+        for (int k = 0; k < 4; ++k) { a[k] = value(); b[k] = value(); c[k] = value(); }
+        check("fa", haze_spu_fa(a[0], b[0]), spu_float_add(a[0], b[0]), a[0], b[0], 0);
+        check("fs", haze_spu_fs(a[0], b[0]), spu_float_add(a[0], b[0] ^ S), a[0], b[0], 0);
+        check("fm", haze_spu_fm(a[0], b[0]), spu_float_mul(a[0], b[0]), a[0], b[0], 0);
+        check("fma", haze_spu_fma(a[0], b[0], c[0]), spu_float_madd(a[0], b[0], c[0]), a[0], b[0], c[0]);
+        check("fms", haze_spu_fms(a[0], b[0], c[0]), spu_float_madd(a[0], b[0], c[0] ^ S), a[0], b[0], c[0]);
+        check("fnms", haze_spu_fnms(a[0], b[0], c[0]), spu_float_madd(a[0] ^ S, b[0], c[0]), a[0], b[0], c[0]);
+        check("csflt", haze_spu_csflt(a[1]), spu_float_pack(a[1] & S ? 0u - a[1] : a[1], 0, a[1] & S), a[1], 0, 0);
+        {
+            const uint32_t y = spu_fi_lane(b[1], haze_spu_frest(b[1])), q = spu_float_mul(a[1], y);
+            check("divide", haze_spu_divide(a[1], b[1]),
+                  spu_float_madd(spu_float_madd(q ^ S, b[1], a[1]), y, q), a[1], b[1], 0);
+        }
+        _mm_storeu_si128((__m128i*)r, haze_spu_vfa(quad(a), quad(b)));
+        for (int k = 0; k < 4; ++k) check("vfa", r[k], spu_float_add(a[k], b[k]), a[k], b[k], 0);
+        _mm_storeu_si128((__m128i*)r, haze_spu_vfs(quad(a), quad(b)));
+        for (int k = 0; k < 4; ++k) check("vfs", r[k], spu_float_add(a[k], b[k] ^ S), a[k], b[k], 0);
+        _mm_storeu_si128((__m128i*)r, haze_spu_vfm(quad(a), quad(b)));
+        for (int k = 0; k < 4; ++k) check("vfm", r[k], spu_float_mul(a[k], b[k]), a[k], b[k], 0);
+        _mm_storeu_si128((__m128i*)r, haze_spu_vfma(quad(a), quad(b), quad(c)));
+        for (int k = 0; k < 4; ++k) check("vfma", r[k], spu_float_madd(a[k], b[k], c[k]), a[k], b[k], c[k]);
+    }
+    printf("%lu mismatches\n", s_bad);
+    return s_bad != 0;
+}
+'''
+
+# 0x49F0 on a synthetic local store: an identity view matrix, one square face
+# at depth 0.5 and a 64x64 depth buffer filled with one value.
+FACE_HARNESS = r'''
+#include "haze_img40_native.h"
+#include <stdio.h>
+#include <stdlib.h>
+''' + AVX512_CHECK + r'''
+SPU_THREAD_LOCAL void (*g_spu_trampoline_fn)(spu_context*);
+int g_spu_ls_watch_n = 0;
+volatile int g_yz_lockstep_on = 0;
+int g_spu_float_native;
+void spu_indirect_branch(spu_context* ctx) { (void)ctx; }
+
+static void put(spu_context* ctx, uint32_t address, uint32_t value) {
+    uint8_t* p = ctx->ls + address;
+    p[0] = (uint8_t)(value >> 24); p[1] = (uint8_t)(value >> 16); p[2] = (uint8_t)(value >> 8); p[3] = (uint8_t)value;
+}
+static void putf(spu_context* ctx, uint32_t address, float value) {
+    uint32_t bits; memcpy(&bits, &value, 4); put(ctx, address, bits);
+}
+
+int main(int argc, char** argv) {
+    if (!avx512f()) return 77;
+    static spu_context ctx;
+    ctx.ls = ctx.ls_store;
+    ctx.host_depth = 1;
+    g_spu_smc_watch = 0;
+    g_spu_ls_probe = 0;
+    g_spu_float_native = atoi(argv[3]);
+    const uint32_t depth = (uint32_t)strtoul(argv[1], 0, 0);
+    const float x = (float)atof(argv[2]), slope = (float)atof(argv[4]);
+    for (int i = 0; i < 4; ++i) putf(&ctx, 0x1000 + 0x14 * i, 1.0f);           // identity rows
+    const float corner[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+    for (int i = 0; i < 4; ++i) {
+        putf(&ctx, 0x2000 + 16 * i, x + corner[i][0]);
+        putf(&ctx, 0x2004 + 16 * i, corner[i][1]);
+        putf(&ctx, 0x2008 + 16 * i, 0.5f + slope * corner[i][1]);
+        put(&ctx, 0x3000 + 4 * i, (uint32_t)i);
+    }
+    for (uint32_t i = 0; i < 64 * 64; ++i) put(&ctx, 0x10000 + 4 * i, depth);
+    const uint32_t args[] = {0x1000, 0x2000, 0x3000, 4, 0x10000, 64, 0, 64};
+    for (int i = 0; i < 8; ++i) ctx.gpr[5 + i]._u32[0] = args[i];
+    ctx.gpr[0]._u32[0] = 0x4CF0;
+    ctx.gpr[1]._u32[0] = 0x30000;
+    const int ran = haze_img40_face_test(&ctx);
+    const uint8_t* link = ctx.ls + 0x30010;
+    printf("%d %u %u %u %u %u %d\n", ran, ctx.gpr[3]._u32[0], ctx.gpr[3]._u32[1], ctx.gpr[3]._u32[2],
+           ctx.gpr[3]._u32[3], ctx.pc, link[2] == 0x4C && link[3] == 0xF0);
     return 0;
 }
 '''
@@ -176,6 +308,64 @@ class Img40Native(unittest.TestCase):
                         self.assertEqual(words[2 * len(pairs)], 0)
             # Some edge is actually shared in this layout.
             self.assertTrue(model(ls, polygons, 0, len(polygons), flags, 0)[1])
+
+    def test_function_replacement(self):
+        neighbour = f'void {PREFIX}000049E8(spu_context* ctx) {{\n        SPU_RET(ctx);\n}}\n'
+        body = '        ctx->gpr[3] = spu_il(0);\n        SPU_RET(ctx);\n'
+        source = neighbour + f'\nvoid {PREFIX}000049F0(spu_context* ctx) {{\n{body}}}\n'
+        patched = replace_function(source, 0x49F0, 'native_face', 'STACK')
+        self.assertIn('static void img40_translated_000049F0(spu_context* ctx) {\n' + body + '}\n', patched)
+        self.assertIn('haze_spu_function_validate(ctx, img40_translated_000049F0, native_face, 0x49F0u, STACK);',
+                      patched)
+        self.assertIn('    if (!native_face(ctx)) img40_translated_000049F0(ctx);', patched)
+        self.assertTrue(patched.startswith(neighbour))
+        with self.assertRaises(ValueError):
+            replace_function(source, 0x4A00, 'native_face', 'STACK')
+
+    def build_native(self, temp, harness, sources=()):
+        compiler = clang_cl()
+        sdk = ROOT / 'external' / 'ps3recomp' / 'runtime' / 'spu'
+        if not compiler or not (sdk / 'spu_helpers.h').is_file():
+            self.skipTest('clang-cl or the SDK checkout is unavailable')
+        (temp / 'harness.c').write_text(harness)
+        exe = temp / 'harness.exe'
+        built = subprocess.run([compiler, '/nologo', '/TC', '/O2', '/W0', '-msse4.1', '/DSPU_FLOAT_NATIVE_RUNTIME=1',
+                                f'/I{sdk}', f'/I{ROOT / "port"}', str(temp / 'harness.c'), *map(str, sources),
+                                f'/Fe{exe}', f'/Fo{temp}\\'], capture_output=True, text=True)
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+        return exe
+
+    def test_float_helpers(self):
+        # The inlined kernels against the SDK's integer reference.
+        with tempfile.TemporaryDirectory(prefix='haze-img40-') as name:
+            exe = self.build_native(Path(name), FLOAT_HARNESS)
+            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            if run.returncode == 77:
+                self.skipTest('the CPU lacks AVX-512F')
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_face_test(self):
+        with tempfile.TemporaryDirectory(prefix='haze-img40-') as name:
+            temp = Path(name)
+            exe = self.build_native(temp, FACE_HARNESS, [ROOT / 'port' / 'haze_img40_native.c'])
+
+            def face(depth, x=0.0, native=1, slope=0.0):
+                run = subprocess.run([str(exe), hex(depth), repr(x), str(native), repr(slope)],
+                                     capture_output=True, text=True)
+                if run.returncode == 77:
+                    self.skipTest('the CPU lacks AVX-512F')
+                self.assertEqual(run.returncode, 0, run.stderr)
+                return tuple(map(int, run.stdout.split()))
+
+            # (ran, r3 lanes..., pc, link saved above r1)
+            self.assertEqual(face(0), (1, 2, 2, 2, 2, 0x4CF0, 1))           # nearer than an empty buffer
+            self.assertEqual(face(0x7F7FFFFF), (1, 0, 0, 0, 0, 0x4CF0, 1))  # behind every pixel
+            self.assertEqual(face(0, x=5.0), (1, 0, 0, 0, 0, 0x4CF0, 1))    # clipped away (x > w)
+            self.assertEqual(face(0, native=0)[0], 0)                       # declines without the kernels
+            # Depth 1/z from 1.67 to 2.5 down the face: the interpolation must
+            # stay below 2.6 and reach above 2.4.
+            self.assertEqual(face(0x40266666, slope=0.2)[1], 0)              # 2.6
+            self.assertEqual(face(0x4019999A, slope=0.2)[1], 2)              # 2.4
 
 
 if __name__ == '__main__':

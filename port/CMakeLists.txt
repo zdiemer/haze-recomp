@@ -699,7 +699,11 @@ if(SPU_SOURCES)
     set_source_files_properties(${SPU_SOURCES} PROPERTIES
         COMPILE_DEFINITIONS SPU_USE_DISPATCH_MT)
     if(PS3RECOMP_NATIVE_FLOAT_RUNTIME AND WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang")
-        set_property(SOURCE ${SPU_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS SPU_FLOAT_NATIVE_RUNTIME=1)
+        # Image 40's host face test uses the same arithmetic (haze_spu_float.h).
+        set_property(SOURCE ${SPU_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
+            APPEND PROPERTY COMPILE_DEFINITIONS SPU_FLOAT_NATIVE_RUNTIME=1)
+        set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c" APPEND PROPERTY
+            COMPILE_OPTIONS -O2)
     endif()
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_IMG41_PATCHED)
         set_property(SOURCE "${HAZE_IMG41_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"

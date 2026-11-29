@@ -91,6 +91,15 @@ def benchmark_input(source, autoskip):
     return text
 
 
+def gameplay_started(log):
+    """Whether image 40, the occlusion culler, has run its first face test.
+
+    The host face test notes its first run; its translated fallback and older
+    builds report the native cursor mode from inside the same scan.
+    """
+    return '[haze-img40-face] ' in log or '[haze-native-cursor-mode] enabled=1 ' in log
+
+
 def press_start(text, pad, wait):
     """Press START on the title between skipped attract demos.
 
@@ -294,7 +303,7 @@ def run(args):
                 raise NavigationError('Continue Campaign did not load the checkpoint')
             wait(.2)
         deadline = time.monotonic()+120
-        while '[haze-native-cursor-mode] enabled=1 ' not in text():
+        while not gameplay_started(text()):
             if time.monotonic() > deadline:
                 if args.frames:
                     (workdir/'frame.trigger').write_text('end'); wait(3)

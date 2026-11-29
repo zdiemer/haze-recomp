@@ -21,7 +21,7 @@ import tempfile
 import time
 
 from diagnostics import run_timedemo as timedemo
-from diagnostics.run_timedemo import CHAPTERS, PROFILE, ROOT, SCENES, NavigationError
+from diagnostics.run_timedemo import CHAPTERS, PROFILE, ROOT, SCENES, NavigationError, gameplay_started
 
 DIFFICULTIES = ('easy', 'normal', 'hard')
 # Profile progress: per difficulty a completed-chapter mask and the number of
@@ -173,7 +173,7 @@ def capture(args, chapter):
         # Some chapters save their start checkpoint while loading, others
         # only once their intro has played.
         deadline = time.monotonic()+args.save_timeout
-        while ('[haze-native-cursor-mode] enabled=1 ' not in log.read_text(errors='replace') or
+        while (not gameplay_started(log.read_text(errors='replace')) or
                (save/'CHCKPNTS.SAV').stat().st_mtime == 0):
             if time.monotonic() > deadline:
                 raise NavigationError('no gameplay and checkpoint save after choosing the chapter')

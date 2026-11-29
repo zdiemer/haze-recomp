@@ -5,10 +5,12 @@ main thread waits for before submitting the scene. Where little else limits
 the frame (Cidade de Deus Defense, Las Palmas Sudorosas) its run time is the
 frame time. Its hottest loops step through a few small lifted functions per
 iteration; REGIONS lists the ones fused into single host functions
-(spu_region.py) and NATIVE the one that runs as host code instead
-(port/haze_img40_native.c). -SpuNativeValidate builds compare both with the
-translation.
+(spu_region.py), NATIVE the region and FUNCTIONS the whole functions that
+run as host code instead (port/haze_img40_native.c). -SpuNativeValidate
+builds compare each with the translation.
 """
+import re
+
 from .patch_native_cursor import patch as patch_cursor
 from .spu_region import fuse_region
 
@@ -47,6 +49,33 @@ NATIVE = {
 }
 
 
+# Whole functions that run as host code from entry to return, with the stack
+# depth their translations use below r1 (scratch the validator skips).
+FUNCTIONS = {
+    # Occludee face test: transform, clip, rasterize and depth-test one face
+    # of an object's bounds. Its callees include the clip regions above.
+    0x49F0: ('haze_img40_face_test', 'HAZE_IMG40_FACE_STACK'),
+}
+
+
+def replace_function(source, address, native, stack):
+    pattern = re.compile(r'^void ' + PREFIX + f'{address:08X}' + r'\(spu_context\* ctx\) \{\n(.*?)^\}\n',
+                         re.S | re.M)
+    matches = pattern.findall(source)
+    if len(matches) != 1:
+        raise ValueError(f'Image-40 function {address:X} not found exactly once')
+    original = f'img40_translated_{address:08X}'
+    replacement = (f'static void {original}(spu_context* ctx) {{\n{matches[0]}}}\n\n'
+                   f'void {PREFIX}{address:08X}(spu_context* ctx) {{\n'
+                   f'#ifdef HAZE_SPU_REGION_VALIDATE\n'
+                   f'    haze_spu_function_validate(ctx, {original}, {native}, 0x{address:X}u, {stack});\n'
+                   f'#else\n'
+                   f'    if (!{native}(ctx)) {original}(ctx);\n'
+                   f'#endif\n'
+                   f'}}\n')
+    return pattern.sub(lambda _: replacement, source, count=1)
+
+
 def patch(source):
     source = patch_cursor(source)
     anchor = '#include "spu_helpers.h"\n'
@@ -55,4 +84,6 @@ def patch(source):
     source = source.replace(anchor, anchor + '#include "haze_img40_native.h"\n', 1)
     for name, members in REGIONS.items():
         source = fuse_region(source, PREFIX, members, name, NATIVE.get(name))
+    for address, (native, stack) in FUNCTIONS.items():
+        source = replace_function(source, address, native, stack)
     return source
