@@ -28,10 +28,33 @@ SCENES = ROOT/'config'/'benchmarks'/'scenes'
 PROFILE = 'BLUS30094PROFILEE0080007000'
 STATE_FILES = ('PARAM.SFO', '_PROFILE.DAT', 'CHCKPNTS.SAV')
 DISC_FILES = ('ICON0.PNG', 'ICON1.PAM', 'PIC1.PNG', 'SND0.AT3')
+# Campaign chapters in Select Chapter order: menu title and the first setup
+# file their start checkpoint names. `diagnose.py scene-capture` records chNN.
+# Cidade de Deus writes no checkpoint until the player moves on, so it has
+# no start scene.
+CHAPTERS = (
+    ('Mantel Landcarrier', 'landcarrier_start'),
+    ('Selva Region', 'crashed_plane_complete'),
+    ('Return to the Landcarrier', 'landcarrier_sp2'),
+    ('Caridad Quarry', 'quarry_complete'),
+    ('Caridad Smelting Plant', 'copperplant_complete'),
+    ('Deserted Swamp', 'ravine_sp1_complete'),
+    ('Cidade de Deus', None),
+    ('Gambou South Beach', 'containership_approach_complete'),
+    ('The Falcon', 'containership_complete'),
+    ('Las Palmas Sudorosas', 'abandoned_resort_complete'),
+    ('Cidade de Deus Defense', 'shantytown_rb_defence'),
+    ('Boa Bridge', 'roadbridge_observatory_complete'),
+    ('Dientes de Vaca', 'mountain_ascent_complete'),
+    ('Mirador del Aguila', 'observatory_complete'),
+    ('Landcarrier Assault', 'landcarrier_assault_complete'),
+)
 SCENE_NOTES = {
     'later': 'later combat, the default',
     'deck': 'the campaign\'s opening carrier deck',
     'mine': 'desert mine, vehicle start',
+    **{f'ch{number:02}': f'start of chapter {number}, {title}'
+       for number, (title, setup) in enumerate(CHAPTERS, 1) if setup},
 }
 
 
@@ -66,6 +89,20 @@ def benchmark_input(source, autoskip):
     for axis, stick in (('MoveX', 'leftx'), ('MoveY', 'lefty'), ('LookX', 'rightx'), ('LookY', 'righty')):
         text = text.replace(f'{axis}={stick}', f'{axis}=None')
     return text
+
+
+def game_env(disc, firmware, private, input_config, pad_file):
+    """A quiet, muted session on the private save, install and shader cache."""
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith(('HAZE_', 'RSX_', 'SPU_', 'GCM_', 'PS3_', 'PAD_', 'LD_FRAME_', 'CELLMARK_'))}
+    env.update(PS3_VFS_ROOT=str(disc), PS3_DEV_FLASH=str(firmware), PS3_NET_ONLINE='1', YDKJ_NO_CRI_CTX='1',
+               PS3_SAVEDATA_ROOT=str(private/'savedata'), PS3_HDD0_ROOT=str(private/'hdd0'),
+               PS3_HLE_TRACE='0', PS3_HLE_UNRESOLVED='fail', PS3_VERBOSE='0', AUDIO_MUTE='1',
+               HAZE_INPUT='controller', RSX_LIVE_DRAW='1', RSX_SHADER_CACHE_DIR=str(private/'shader-cache'),
+               HAZE_INPUT_CONFIG=str(input_config),
+               HAZE_GRAPHICS_CONFIG=str(ROOT/'config'/'benchmarks'/'timedemo.ini'),
+               PAD_FILE=str(pad_file), PAD_NO_KEYBOARD='1')
+    return env
 
 
 def close_window(pid):
@@ -141,15 +178,8 @@ def run(args):
     shutil.copytree(disc/'game', private/'hdd0')
     Path(f'{prefix}-input.ini').write_text(benchmark_input(ROOT/'config'/'input.ini', not args.keep_intro))
     timeline = Path(f'{prefix}-timeline.csv')
-    env = {key: value for key, value in os.environ.items()
-           if not key.startswith(('HAZE_', 'RSX_', 'SPU_', 'GCM_', 'PS3_', 'PAD_', 'LD_FRAME_', 'CELLMARK_'))}
-    env.update(PS3_VFS_ROOT=str(disc), PS3_DEV_FLASH=firmware, PS3_NET_ONLINE='1', YDKJ_NO_CRI_CTX='1',
-               PS3_SAVEDATA_ROOT=str(private/'savedata'), PS3_HDD0_ROOT=str(private/'hdd0'),
-               PS3_HLE_TRACE='0', PS3_HLE_UNRESOLVED='fail', PS3_VERBOSE='0', AUDIO_MUTE='1',
-               HAZE_INPUT='controller', RSX_LIVE_DRAW='1', RSX_SHADER_CACHE_DIR=str(private/'shader-cache'),
-               HAZE_INPUT_CONFIG=f'{prefix}-input.ini',
-               HAZE_GRAPHICS_CONFIG=str(ROOT/'config'/'benchmarks'/'timedemo.ini'),
-               PAD_FILE=f'{prefix}-pad.txt', PAD_NO_KEYBOARD='1', RSX_PRESENT_CSV=f'{prefix}-presents.csv',
+    env = game_env(disc, firmware, private, f'{prefix}-input.ini', f'{prefix}-pad.txt')
+    env.update(RSX_PRESENT_CSV=f'{prefix}-presents.csv',
                HAZE_BENCHMARK_CAMERA_FILE=f'{prefix}-camera.txt', RSX_FRAME_FINGERPRINT_CSV=f'{prefix}-fingerprint.csv',
                HAZE_BENCHMARK_CLOCK_US=str(args.clock_us),
                HAZE_BENCHMARK_TIMELINE=f'{args.settle},{args.sweep},{timeline}')

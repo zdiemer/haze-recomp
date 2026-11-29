@@ -51,6 +51,7 @@ reports raw and draw-adjusted differences with an exact permutation test.
 | `later` | Later combat, the default |
 | `deck` | The campaign's opening carrier deck |
 | `mine` | Desert mine, vehicle start |
+| `ch01`–`ch15` | Start of each campaign chapter except `ch07` (see below) |
 
 `config/benchmarks/scenes/<scene>.tar.xz` holds only the checkpoint's save
 state (`PARAM.SFO`, `_PROFILE.DAT`, `CHCKPNTS.SAV`). The save's icons and
@@ -60,6 +61,32 @@ and is not a measurement. The graphics profile is
 `config/benchmarks/timedemo.ini`. To add a scene, play to a checkpoint, then
 pack those three files from the save's profile directory with
 `mtime` 0; `tests/test_benchmark_scenes.py` checks the archive contents.
+
+### Chapter scenes
+
+`chNN` scenes start campaign chapter `NN` (1–15, in Select Chapter order) on
+Normal. Chapter 7, Cidade de Deus, has none: it writes no checkpoint until the
+player moves on. Record or re-record them with:
+
+```powershell
+python scripts/diagnose.py scene-capture <chapter>... | all [--difficulty easy|normal|hard] [--exe <exe>] [--shared-root <checkout>] [--force] [--frames]
+```
+
+Each capture starts the game on the `deck` save with every chapter unlocked in
+the profile (per difficulty, a completed-chapter mask and a chapter count at
+offset `0x75`; Extra Hard stays locked). It then chooses Campaign, Single
+Player Campaign, Select Chapter, the chapter, OK to overwriting the autosave,
+and the difficulty. The game writes the chapter's start checkpoint either
+while loading or after the chapter's intro. Once gameplay has started and the
+checkpoint is written (`--save-timeout`, default 300 s), the tool closes the
+game and packs that save as `chNN.tar.xz`. If the checkpoint's first setup
+file is not the chapter's (`CHAPTERS` in `run_timedemo.py`), the capture is
+rejected, its save is kept as
+`local/timedemo/out/capture-chNN-rejected.tar.xz` and the capture is retried.
+`--frames` keeps a frame dump after each menu step under
+`local/timedemo/out/capture-chNN-frames` for checking navigation.
+Each capture copies the installed game data like a benchmark run (about 4 GB)
+and deletes it afterwards.
 
 Menu navigation is timed in wall-clock seconds. An occasional session misses
 it and never reaches gameplay; `timedemo-run` retries it once.
