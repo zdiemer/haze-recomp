@@ -175,6 +175,7 @@ def parse_args(argv=None):
     parser.add_argument('--producer-profile', action='store_true')
     parser.add_argument('--sample', type=float, help='native-sample the producer for this many seconds from sweep start')
     parser.add_argument('--sample-all', action='store_true', help='sample every thread')
+    parser.add_argument('--stack-depth', type=int, help='frames per sampled stack (default 24, or 16 with --sample-all; at most 64)')
     parser.add_argument('--keep-intro', action='store_true', help='do not auto-skip logos and attract')
     parser.add_argument('--frames', action='store_true',
                         help='dump a frame before each menu press into local/timedemo/out/STEM-frames')
@@ -325,7 +326,7 @@ def run(args):
             sampler = subprocess.Popen(
                 [sys.executable, str(ROOT/'scripts'/'diagnose.py'), 'native-cpu', str(child.pid), str(args.sample),
                  *(['--skip-idle'] if args.sample_all else ['--tid', str(initial['tid'])]),
-                 '--scan-every', '1' if args.sample_all else '1000', '--stack-depth', '16' if args.sample_all else '24',
+                 '--scan-every', '1' if args.sample_all else '1000', '--stack-depth', str(args.stack_depth or (16 if args.sample_all else 24)),
                  # All-thread rounds suspend dozens of threads; unwinding each
                  # one every round would cut the round rate several-fold.
                  '--stack-every', '10' if args.sample_all else '1',
