@@ -246,6 +246,7 @@ endif()
 # function can read the slot. POISON stores a marker instead, for validation.
 option(HAZE_ELIDE_STACK_SAVES "Drop unread callee-save stores from lifted PPU modules" ON)
 option(HAZE_STACK_SAVES_POISON "Store a marker in place of each dropped callee save" OFF)
+option(HAZE_PPU_CR_LOCALS "Keep each lifted PPU function's condition register in a local" ON)
 option(HAZE_SPU_NATIVE_VALIDATE "Check every native SPU replacement call against the translation" OFF)
 if(HAZE_ELIDE_STACK_SAVES)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -271,6 +272,9 @@ if(HAZE_ELIDE_STACK_SAVES)
     set(HAZE_SAVES_FLAGS)
     if(HAZE_STACK_SAVES_POISON)
         set(HAZE_SAVES_FLAGS --poison)
+    endif()
+    if(HAZE_PPU_CR_LOCALS)
+        list(APPEND HAZE_SAVES_FLAGS --cr-locals)
     endif()
     add_custom_command(OUTPUT ${HAZE_SAVES_OUTPUTS}
         COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" stack-saves

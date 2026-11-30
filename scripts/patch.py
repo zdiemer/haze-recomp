@@ -60,12 +60,20 @@ def main():
         arguments.add_argument('sources', type=Path, nargs='+')
         arguments.add_argument('--poison', action='store_true',
                                help='store a marker value instead of dropping each store')
+        arguments.add_argument('--cr-locals', action='store_true',
+                               help='keep each lifted function\'s condition register in a local')
         args = arguments.parse_args(command.arguments)
         sources = {path.name: path.read_bytes().replace(b'\r\n', b'\n').decode('latin1')
                    for path in args.sources}
         if len(sources) != len(args.sources):
             raise ValueError('stack-saves: module names must be unique')
         results, dropped = module.patch_modules(sources, poison=args.poison)
+        localized = 0
+        if args.cr_locals:
+            from patches import ppu_cr_locals
+            for file_name, text in results.items():
+                results[file_name], count = ppu_cr_locals.patch(text)
+                localized += count
         args.output_dir.mkdir(parents=True, exist_ok=True)
         for file_name, text in results.items():
             output = args.output_dir / file_name
@@ -73,6 +81,8 @@ def main():
             if not output.exists() or output.read_bytes() != data:
                 output.write_bytes(data)
         print(f'stack-saves: {dropped} callee-save stores {"poisoned" if args.poison else "dropped"}')
+        if args.cr_locals:
+            print(f'stack-saves: condition register kept in a local in {localized} functions')
         return
     arguments.add_argument('source', type=Path)
     if name == 'savedata':
