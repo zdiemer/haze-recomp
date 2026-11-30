@@ -2,7 +2,9 @@
 
 A synthetic lifted module covers compares, branches, lifted calls that change
 the register, a drained indirect call, an HLE import that returns directly, a
-jump table whose default calls out, and a register move. It is compiled as
+jump table whose default calls out, a register move, and a Haze patch helper
+that changes the register before its line jumps to a named label. It is
+compiled as
 written and as transformed; both must leave the same registers for every
 input.
 """
@@ -27,6 +29,8 @@ static void (*g_trampoline_fn)(void*);
 #define DRAIN_TRAMPOLINE(ctx) do { while (g_trampoline_fn) { void(*_tf)(void*) = g_trampoline_fn; g_trampoline_fn = 0; _tf((void*)(ctx)); } } while (0)
 static void ps3_indirect_call(ppu_context* ctx) { ctx->cr ^= 0x00F00000u; ctx->gpr[3] += 7; }
 static void ps3_hle_call(unsigned nid, ppu_context* ctx) { ctx->cr = nid; }
+/* A Haze patch helper: handles some calls natively and the line then jumps. */
+static int haze_try(ppu_context* ctx) { if (ctx->gpr[3] % 3) return 0; ctx->cr ^= 0x0F000000u; return 1; }
 void func_00001000(ppu_context* ctx);
 void func_00002000(ppu_context* ctx);
 void func_00003000(ppu_context* ctx);
@@ -53,6 +57,10 @@ loc_00003020:
         ps3_indirect_call(ctx); DRAIN_TRAMPOLINE(ctx);
         ctx->gpr[7] = ctx->cr;
 loc_00003040:
+        if (ctx->gpr[3] < 8 && haze_try(ctx)) goto haze_done;
+        ctx->cr = ctx->cr + 1;
+haze_done:
+        ctx->gpr[10] = ctx->cr;
         if (ctx->gpr[3] == 9) { ctx->lr = 0x00003048; func_00002000(ctx); DRAIN_TRAMPOLINE(ctx); ctx->gpr[8] = ctx->cr; return; }
         ctx->ctr = ctx->gpr[3];
         switch ((uint32_t)ctx->ctr) { case 1u: goto loc_00003060; case 2u: { g_trampoline_fn = (void(*)(void*))func_00001000; return; }
@@ -71,7 +79,7 @@ int main(void) {
             func_00003000(&ctx);
             DRAIN_TRAMPOLINE(&ctx);
             printf("%llx %08x", (unsigned long long)x, ctx.cr);
-            for (int r = 3; r < 10; ++r) printf(" %llx", (unsigned long long)ctx.gpr[r]);
+            for (int r = 3; r < 11; ++r) printf(" %llx", (unsigned long long)ctx.gpr[r]);
             printf("\n");
         }
     return 0;
@@ -107,6 +115,8 @@ class PpuCrLocals(unittest.TestCase):
         self.assertIn('if (ctx->gpr[3] & 1) { ctx->cr = _cr; return; }', patched)
         # The store goes after a label, where a jump to it lands.
         self.assertIn('        default: ctx->cr = _cr; ps3_indirect_call(ctx); return; } _cr = ctx->cr;', patched)
+        # A jump taken after a call reloads the register first.
+        self.assertIn('if (ctx->gpr[3] < 8 && haze_try(ctx)) { _cr = ctx->cr; goto haze_done; } _cr = ctx->cr;', patched)
         with self.assertRaises(ValueError):
             ppu_cr_locals.patch(MODULE.replace('gpr[9]', 'gpr[_cr]'))
 

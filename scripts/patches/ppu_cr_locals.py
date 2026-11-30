@@ -18,7 +18,8 @@ import re
 FUNCTION = re.compile(r'^void (func_[0-9A-F]{8})\(ppu_context\* ctx\) \{\n(.*?)^\}\n', re.S | re.M)
 CR = re.compile(r'\bctx->cr\b')
 ESCAPE = re.compile(r'\bctx\b(?!\s*->)')
-LABEL = re.compile(r'^(\s*(?:default|case [^:]+|loc_[0-9A-F]+)\s*:\s*)(.*)$')
+LABEL = re.compile(r'^(\s*(?:default|case [^:]+|[A-Za-z_]\w*)\s*:(?!:)\s*)(.*)$')
+GOTO = re.compile(r'\bgoto ([A-Za-z_]\w*);')
 RETURN = re.compile(r'\breturn;')
 LOCAL = '_cr'
 STORE = f'ctx->cr = {LOCAL}; '
@@ -33,10 +34,11 @@ def transform_body(body):
         if ESCAPE.search(line):
             # A line that passes ctx works on ctx->cr itself: stored before,
             # it is current for reads, writes, calls and returns on the line,
-            # and reloaded after.
+            # and reloaded after, also before a jump taken after the call.
             label = LABEL.match(line)
             head, rest = (label.group(1), label.group(2)) if label else (line[:len(line) - len(line.lstrip())],
                                                                        line.lstrip())
+            rest = GOTO.sub(lambda m: '{' + LOAD + ' goto ' + m.group(1) + '; }', rest)
             line = head + STORE + rest + LOAD
         else:
             line = RETURN.sub('{ ' + STORE + 'return; }', CR.sub(LOCAL, line))
