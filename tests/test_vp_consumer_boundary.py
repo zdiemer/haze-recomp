@@ -95,6 +95,9 @@ static int g_ld_movie_composite_ui;
 static int g_ld_movie_track_rsx = 0;
 
 static int ld_movie_composite_ui_enabled(void) {{ return g_ld_movie_composite_ui; }}
+/* A FIFO drain's held guest-active count; never held in movie mode. */
+static int mock_held;
+static int ld_guest_hold(void) {{ return mock_held && !g_ld_movie_mode; }}
 void rsx_live_draw_method(uint32_t method, uint32_t arg);
 void rsx_live_draw_vp_burst_32(const uint32_t words[32]);
 void rsx_draw_engine_vp_burst_32(const uint32_t words[32]);
@@ -263,21 +266,26 @@ int main(int argc, char** argv)
         for (int ready = 0; ready <= 1; ++ready)
         for (int composite = 0; composite <= 1; ++composite)
         for (int debug = 0; debug <= 1; ++debug)
-        for (int movie = 0; movie <= 1; ++movie) {{
+        for (int movie = 0; movie <= 1; ++movie)
+        for (int held = 0; held <= 1; ++held) {{
             reset_case();
             g.ready = ready;
             mock_composite = g_ld_movie_composite_ui = composite;
             mock_debug = g_ld_debug_layer_enabled = debug;
             g_ld_movie_mode = movie;
+            mock_held = held;
             uint32_t words[32];
             for (uint32_t i = 0; i < 32; ++i) words[i] = 0xA5000000u | i;
             for (uint32_t i = 0; i < 32; ++i)
                 rsx_dispatch_method(&live_expected, RSX_VP_BURST_METHOD + i * 4u, words[i]);
             const rsx_dispatch live_before = live_state;
-            const int serialized = composite || debug || movie;
+            /* Under a held drain count no host can interleave between words,
+             * so a serialized renderer may take the burst as one call. */
+            const int burst = !(composite || debug || movie) ||
+                              ((composite || debug) && held && !movie);
             rsx_live_draw_vp_burst_32(words);
-            assert(generic_live_calls == (serialized ? 32 : 0));
-            assert(live_bulk_calls == (ready && !serialized ? 1 : 0));
+            assert(generic_live_calls == (burst ? 0 : 32));
+            assert(live_bulk_calls == (ready && burst ? 1 : 0));
             if (!ready) {{
                 /* A serialized fallback still invokes the generic guarded
                  * method 32 times; the mock preserves its not-ready no-op. */

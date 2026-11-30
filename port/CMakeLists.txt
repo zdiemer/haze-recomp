@@ -361,7 +361,11 @@ if(WIN32)
     # The live-settings commit still resets slots, keys and use stamps together.
     # The per-method guest handshake relies on InterlockedIncrement's own full
     # barrier; host waiting and movie/present ownership are unchanged.
-    if(NOT HAZE_RSX_HASH STREQUAL "68b296579aceed819c569bb518ed72e88df7a2fd8d203e53715ca1d6218cd7b8")
+    # A FIFO drain keeps that count across methods and releases it when a host
+    # waits or the drain ends; the method entry anchor below is unchanged.
+    # In-memory key hashing and FP constant rows touch no settings, PSO keys,
+    # descriptors or fences.
+    if(NOT HAZE_RSX_HASH STREQUAL "7a4001f96280050f93721a6c14bbbecc0589143de0ef33a768151d35fa70616f")
         message(FATAL_ERROR "Renderer changed: audit the Haze live-settings transaction before building")
     endif()
     # Capture while DXGI still owns this backbuffer, before Present rotates it.
