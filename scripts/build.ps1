@@ -390,6 +390,10 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Native job wait test compilation failed.' }
     & "$root/local/test_job_wait.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Native job wait scope validation failed.' }
+    & $clang /nologo /EHsc /W0 /O2 /std:c++17 "/I$jobWaitInclude" "/I$sdk/runtime/ppu" "/Fe$root/local/test_job_list_wait.exe" "/Fo$root/local/" "$root/tests/test_job_list_wait.cpp" "$root/port/haze_job_wait.cpp"
+    if ($LASTEXITCODE -ne 0) { throw 'Native job-list wait test compilation failed.' }
+    & "$root/local/test_job_list_wait.exe"
+    if ($LASTEXITCODE -ne 0) { throw 'Native job-list wait validation failed.' }
     & $python "$root/tests/test_ppu_inline_writes.py" --compiler $clang --sdk $sdk --recomp $jobWaitInclude --output-dir "$root/local/inline-write-tests"
     if ($LASTEXITCODE -ne 0) { throw 'Generated inline memory-write regression failed.' }
     if (-not $RuntimeOnly) {
@@ -399,6 +403,8 @@ if ($Test) {
         if ($LASTEXITCODE -ne 0) { throw 'Guest pacing patch guard validation failed.' }
         & $python "$root/tests/test_job_wait_patch.py"
         if ($LASTEXITCODE -ne 0) { throw 'Job completion patch guard validation failed.' }
+        & $python "$root/tests/test_job_list_wait_patch.py"
+        if ($LASTEXITCODE -ne 0) { throw 'Job-list wait patch guard validation failed.' }
         & $python "$root/tests/test_job_dispatch_trace_patch.py"
         if ($LASTEXITCODE -ne 0) { throw 'Job trace boundary guard validation failed.' }
         & $python "$root/tests/test_job_trace_analysis.py"
