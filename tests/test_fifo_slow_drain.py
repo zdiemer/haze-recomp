@@ -83,11 +83,23 @@ u32 rsx_live_draw_get_frames(void)
     return 77u;
 }}
 
+/* Every walk runs inside exactly one renderer drain bracket. */
+static volatile LONG fifo_bracket_depth;
+void rsx_live_draw_fifo_begin(void)
+{{
+    if (InterlockedIncrement(&fifo_bracket_depth) != 1) abort();
+}}
+void rsx_live_draw_fifo_end(void)
+{{
+    if (InterlockedDecrement(&fifo_bracket_depth) != 0) abort();
+}}
+
 {diagnostic}
 
 static void gcm_rsx_process_fifo_unlocked(gcm_slow_drain_event* diagnostic)
 {{
     InterlockedIncrement(&walker_calls);
+    if (fifo_bracket_depth != 1) abort();
     gcm_slow_drain_phase_begin(diagnostic);
     if (InterlockedCompareExchange(&walk_mode, 0, 0) == 6) {{
         Sleep(12);
