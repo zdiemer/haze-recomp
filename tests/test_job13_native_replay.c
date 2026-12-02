@@ -6,14 +6,17 @@
  * every batch; it subsumes most divisions, so the caller checks division
  * coverage across the fixture set. */
 #include "spu_context.h"
+#include "spu_float_native.h"
 static void compare_native_boundary(const spu_context*, const spu_context*, const uint8_t*, const uint8_t*);
 #define HAZE_JOB13_COMPARE_FINAL compare_native_boundary
 #define main original_replay_main
 #include "replay_job13_capture.c"
 #undef main
 
-static unsigned native_counts[2];
-void haze_job13_native_note(unsigned operation) { if (operation < 2) ++native_counts[operation]; }
+static unsigned native_counts[3];
+void haze_job13_native_note(unsigned operation) { if (operation < 3) ++native_counts[operation]; }
+/* Not built here: the lockstep tracer the translation's call sites test. */
+volatile int g_yz_lockstep_on = 0;
 
 static void compare_native_boundary(const spu_context* ctx, const spu_context* initial,
                                     const uint8_t* expected_gpr, const uint8_t* expected_ls) {
@@ -31,8 +34,11 @@ static void compare_native_boundary(const spu_context* ctx, const spu_context* i
 }
 
 int main(int argc, char** argv) {
+    /* The game's float kernels; the particle loop runs only with them. */
+    const int vector = spu_float_native_set_mode(1);
     int result = original_replay_main(argc, argv);
-    printf("NATIVE divide=%u sqrt=%u\n", native_counts[0], native_counts[1]);
+    printf("NATIVE divide=%u sqrt=%u particles=%u\n", native_counts[0], native_counts[1], native_counts[2]);
     if (result) return result;
-    return native_counts[1] ? 0 : 3;
+    if (!native_counts[1]) return 3;
+    return !vector || native_counts[2] ? 0 : 4;
 }
