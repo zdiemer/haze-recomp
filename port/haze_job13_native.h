@@ -11,7 +11,7 @@ void haze_job13_native_note(unsigned operation);
 }
 #endif
 
-enum { HAZE_JOB13_NATIVE_DIVIDE = 0, HAZE_JOB13_NATIVE_SQRT = 1 };
+enum { HAZE_JOB13_NATIVE_DIVIDE = 0, HAZE_JOB13_NATIVE_SQRT = 1, HAZE_JOB13_NATIVE_PARTICLES = 2 };
 
 /* Image 32 (effects batch). Native operations replace audited arithmetic only;
  * every unsupported state keeps the original translation. Debug watches and

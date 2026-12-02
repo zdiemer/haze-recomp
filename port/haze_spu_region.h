@@ -31,6 +31,13 @@ void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*,
                               void (*fused)(spu_context*, unsigned), unsigned entry, uint32_t pc,
                               const uint32_t* dead);
 
+// The same for a loop whose host code calls the image's own functions: their
+// frames, the `stack` bytes below r1, are not compared; the host
+// floating-point status (MXCSR), from the same start, is.
+void haze_spu_loop_validate(spu_context* ctx, void (*translated)(spu_context*, unsigned),
+                            void (*fused)(spu_context*, unsigned), unsigned entry, uint32_t pc,
+                            const uint32_t* dead, uint32_t stack);
+
 // The same for host code standing in for a whole function (entry to
 // return): runs the translation to the link, then `native`, and compares
 // r0, r1, r3 and r80 up, the local store outside the `stack` bytes below r1,

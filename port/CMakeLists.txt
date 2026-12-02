@@ -593,8 +593,10 @@ if(PORT_ENABLE_SPU)
         if(EXISTS "${HAZE_JOB13_SOURCE}")
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             set(HAZE_JOB13_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_job13_native/spu_recomp.c")
+            # Image 32 (effects): audited arithmetic and the particle loop as
+            # host code (haze_img32_particles.c).
             add_custom_command(OUTPUT "${HAZE_JOB13_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" job13-native
+                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" img32-particles
                     "${HAZE_JOB13_SOURCE}" "${HAZE_JOB13_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_JOB13_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -669,6 +671,7 @@ add_executable(${PROJECT_NAME}
     haze_img41_native.c
     haze_spu_region.c
     haze_img40_native.c
+    haze_img32_particles.c
     haze_img42_native.c
     haze_graphics.cpp
     haze_graphics_live.cpp
@@ -714,10 +717,11 @@ if(SPU_SOURCES)
     if(PS3RECOMP_NATIVE_FLOAT_RUNTIME AND WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang")
         # Image 40's host face test uses the same arithmetic (haze_spu_float.h).
         set_property(SOURCE ${SPU_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
             APPEND PROPERTY COMPILE_DEFINITIONS SPU_FLOAT_NATIVE_RUNTIME=1)
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c" APPEND PROPERTY COMPILE_OPTIONS -O2)
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
+            APPEND PROPERTY COMPILE_OPTIONS -O2)
     endif()
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_IMG41_PATCHED)
         set_property(SOURCE "${HAZE_IMG41_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"
@@ -726,6 +730,10 @@ if(SPU_SOURCES)
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_CURSOR_PATCHED)
         set_property(SOURCE "${HAZE_CURSOR_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_spu_region.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
+            APPEND PROPERTY COMPILE_DEFINITIONS HAZE_SPU_REGION_VALIDATE)
+    endif()
+    if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_JOB13_PATCHED)
+        set_property(SOURCE "${HAZE_JOB13_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_spu_region.c"
             APPEND PROPERTY COMPILE_DEFINITIONS HAZE_SPU_REGION_VALIDATE)
     endif()
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_TRIPLET_PATCHED)

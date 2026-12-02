@@ -5,6 +5,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_M_X64) || defined(__x86_64__)
+#include <xmmintrin.h>
+// The host floating-point status the translation's double conversions and
+// arithmetic leave behind; some host stand-ins test it.
+#define status_get() _mm_getcsr()
+#define status_set(x) _mm_setcsr(x)
+#else
+#define status_get() 0u
+#define status_set(x) ((void)(x))
+#endif
 
 static SPU_THREAD_LOCAL uint8_t* s_input_ls;
 static SPU_THREAD_LOCAL uint8_t* s_output_ls;
@@ -28,9 +38,9 @@ static size_t first_difference(const void* a, const void* b, size_t size)
     return size;
 }
 
-void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*, unsigned),
-                              void (*fused)(spu_context*, unsigned), unsigned entry, uint32_t pc,
-                              const uint32_t* dead)
+static void region_validate(spu_context* ctx, void (*translated)(spu_context*, unsigned),
+                            void (*fused)(spu_context*, unsigned), unsigned entry, uint32_t pc,
+                            const uint32_t* dead, uint32_t stack, int status)
 {
     // Each check copies the 256 KB local store three times; check every
     // sixteenth entry so a validation session still plays at a usable rate.
@@ -47,11 +57,15 @@ void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*,
     u128 input_gpr[128], output_gpr[128];
     void (*const trampoline)(spu_context*) = g_spu_trampoline_fn;
     const uint32_t input_pc = ctx->pc;
+    const unsigned input_status = status_get();
+    const uint32_t top = ctx->gpr[1]._u32[0] & SPU_LS_MASK;
+    const uint32_t bottom = top > stack ? top - stack : 0;
     memcpy(input_gpr, ctx->gpr, sizeof input_gpr);
     memcpy(s_input_ls, ctx->ls, SPU_LS_SIZE);
 
     translated(ctx, entry);
     const uint32_t output_pc = ctx->pc;
+    const unsigned output_status = status_get();
     void (*const output_trampoline)(spu_context*) = g_spu_trampoline_fn;
     memcpy(output_gpr, ctx->gpr, sizeof output_gpr);
     memcpy(s_output_ls, ctx->ls, SPU_LS_SIZE);
@@ -60,7 +74,9 @@ void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*,
     memcpy(ctx->ls, s_input_ls, SPU_LS_SIZE);
     ctx->pc = input_pc;
     g_spu_trampoline_fn = trampoline;
+    status_set(input_status);
     fused(ctx, entry);
+    const unsigned fused_status = status_get();
 
     if (dead)
         for (unsigned r = 0; r < 128; ++r)
@@ -68,10 +84,16 @@ void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*,
     size_t at;
     if ((at = first_difference(ctx->gpr, output_gpr, sizeof output_gpr)) != sizeof output_gpr)
         report(ctx, pc, "register byte", at);
-    else if ((at = first_difference(ctx->ls, s_output_ls, SPU_LS_SIZE)) != SPU_LS_SIZE)
+    else if ((at = first_difference(ctx->ls, s_output_ls, bottom)) != bottom)
         report(ctx, pc, "local store", at);
+    else if ((at = first_difference(ctx->ls + top, s_output_ls + top, SPU_LS_SIZE - top)) !=
+             SPU_LS_SIZE - top)
+        report(ctx, pc, "local store", top + at);
     else if (ctx->pc != output_pc || g_spu_trampoline_fn != output_trampoline)
         report(ctx, pc, "exit state", 0);
+    else if (status && fused_status != output_status)
+        report(ctx, pc, "floating-point status", fused_status ^ output_status);
+    status_set(output_status);
     memcpy(ctx->gpr, output_gpr, sizeof output_gpr);
     memcpy(ctx->ls, s_output_ls, SPU_LS_SIZE);
     ctx->pc = output_pc;
@@ -81,6 +103,20 @@ void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*,
     if ((calls & 0xFFFFu) == 0)
         fprintf(stderr, "[spu-region] validated %lu calls, %lu mismatches\n",
                 calls, atomic_load(&s_mismatches));
+}
+
+void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*, unsigned),
+                              void (*fused)(spu_context*, unsigned), unsigned entry, uint32_t pc,
+                              const uint32_t* dead)
+{
+    region_validate(ctx, translated, fused, entry, pc, dead, 0, 0);
+}
+
+void haze_spu_loop_validate(spu_context* ctx, void (*translated)(spu_context*, unsigned),
+                            void (*fused)(spu_context*, unsigned), unsigned entry, uint32_t pc,
+                            const uint32_t* dead, uint32_t stack)
+{
+    region_validate(ctx, translated, fused, entry, pc, dead, stack, 1);
 }
 
 static int preserved(unsigned r) { return r == 0 || r == 1 || r == 3 || r >= 80; }
