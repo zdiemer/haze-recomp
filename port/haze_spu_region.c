@@ -85,8 +85,15 @@ void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*,
 
 static int preserved(unsigned r) { return r == 0 || r == 1 || r == 3 || r >= 80; }
 
-void haze_spu_function_validate(spu_context* ctx, void (*translated)(spu_context*),
-                                int (*native)(spu_context*), uint32_t pc, uint32_t stack)
+// Whether register r matches; with r3_word, only r3's preferred word counts.
+static int same_register(const spu_context* ctx, const u128* output, unsigned r, int r3_word)
+{
+    if (r == 3 && r3_word) return ctx->gpr[3]._u32[0] == output[3]._u32[0];
+    return !memcmp(&ctx->gpr[r], &output[r], sizeof(u128));
+}
+
+static void function_validate(spu_context* ctx, void (*translated)(spu_context*),
+                              int (*native)(spu_context*), uint32_t pc, uint32_t stack, int r3_word)
 {
     // Regions inside the translated function validate themselves with the
     // buffers above, so this keeps its own.
@@ -130,7 +137,7 @@ void haze_spu_function_validate(spu_context* ctx, void (*translated)(spu_context
         const uint32_t top = input_gpr[1]._u32[0] & SPU_LS_MASK;
         const uint32_t bottom = top > stack ? top - stack : 0;
         unsigned r = 0;
-        while (r < 128 && (!preserved(r) || !memcmp(&ctx->gpr[r], &output_gpr[r], sizeof(u128)))) ++r;
+        while (r < 128 && (!preserved(r) || same_register(ctx, output_gpr, r, r3_word))) ++r;
         size_t at;
         if (r < 128)
             report(ctx, pc, "register", r);
@@ -151,6 +158,18 @@ void haze_spu_function_validate(spu_context* ctx, void (*translated)(spu_context
     if ((calls & 0xFFFFu) == 0)
         fprintf(stderr, "[spu-region] validated %lu calls, %lu mismatches\n",
                 calls, atomic_load(&s_mismatches));
+}
+
+void haze_spu_function_validate(spu_context* ctx, void (*translated)(spu_context*),
+                                int (*native)(spu_context*), uint32_t pc, uint32_t stack)
+{
+    function_validate(ctx, translated, native, pc, stack, 0);
+}
+
+void haze_spu_function_validate_word(spu_context* ctx, void (*translated)(spu_context*),
+                                     int (*native)(spu_context*), uint32_t pc, uint32_t stack)
+{
+    function_validate(ctx, translated, native, pc, stack, 1);
 }
 #else
 // Translation units must not be empty.

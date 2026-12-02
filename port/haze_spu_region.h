@@ -37,6 +37,11 @@ void haze_spu_region_validate(spu_context* ctx, void (*translated)(spu_context*,
 // and the return state. `native` returns 0 when it declined to run.
 void haze_spu_function_validate(spu_context* ctx, void (*translated)(spu_context*),
                                 int (*native)(spu_context*), uint32_t pc, uint32_t stack);
+
+// The same for a function whose callers read only the preferred word of r3:
+// the other lanes of r3 are not compared.
+void haze_spu_function_validate_word(spu_context* ctx, void (*translated)(spu_context*),
+                                     int (*native)(spu_context*), uint32_t pc, uint32_t stack);
 #endif
 
 #ifdef __cplusplus
