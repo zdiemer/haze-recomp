@@ -42,8 +42,10 @@ python scripts/diagnose.py timedemo-ab <tag> --control <exe> --candidate <exe> -
 loads it through the main menu, settles for `--settle` gameplay frames, runs
 the camera sweep for `--sweep` frames and closes the game. Reports land in
 `local/timedemo/out/<stem>-*`; the private game copy is deleted. It needs a
-prepared checkout (`game/disc`, firmware) and an interactive desktop, and the
-game window keeps focus. `timedemo-ab` runs ABBA pairs on a quiet host and
+prepared checkout (`game/disc`, firmware) and an interactive desktop. The game
+runs behind other windows: its window activates when created, the run hands
+the focus straight back and keeps the window at the bottom (`--foreground`
+leaves it in front). `timedemo-ab` runs ABBA pairs on a quiet host and
 reports raw and draw-adjusted differences with an exact permutation test.
 
 | Scene | Checkpoint |

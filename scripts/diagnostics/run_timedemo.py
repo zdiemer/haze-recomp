@@ -10,7 +10,9 @@ Each scene archive in config/benchmarks/scenes holds only the checkpoint's
 save state. The save's icons and sound come from the local disc, and the
 first run of a scene records a shader cache under local/timedemo/cache so
 measured runs do not compile shaders. Needs a prepared checkout and an
-interactive desktop; the game window must keep focus.
+interactive desktop. The game starts without taking focus and its window is
+kept behind other windows (input comes from the pad file); --foreground shows
+it normally.
 """
 import argparse
 import ctypes
@@ -21,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -158,6 +161,59 @@ def close_window(pid):
     user32.EnumWindows(visit, 0)
 
 
+def keep_behind(pid, stop):
+    """Keep the game's windows at the bottom of the z-order and out of focus.
+
+    The game is a console program, so the launch's show-without-activating
+    request does not reach its window, which activates when created. When a
+    window of the game has the foreground, give it back to the window that
+    had it before. Returns how often that was needed."""
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.GetWindow.restype = wintypes.HWND
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, wintypes.UINT]
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.IsWindow.argtypes = [wintypes.HWND]
+    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    current_thread = ctypes.windll.kernel32.GetCurrentThreadId()
+    bottom, no_move_size_activate, next_window = wintypes.HWND(1), 0x0013, 2
+    focused = 0
+    previous = user32.GetForegroundWindow()
+
+    def owned(hwnd):
+        owner = wintypes.DWORD(); user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        return owner.value == pid
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        # Already last: leave it alone, so the game's window procedure is not
+        # sent position changes during the measurement.
+        if owned(hwnd) and user32.IsWindowVisible(hwnd) and user32.GetWindow(hwnd, next_window):
+            user32.SetWindowPos(hwnd, bottom, 0, 0, 0, 0, no_move_size_activate)
+        return True
+    while not stop.wait(.25):
+        user32.EnumWindows(visit, 0)
+        foreground = user32.GetForegroundWindow()
+        if not foreground:
+            continue
+        if not owned(foreground):
+            previous = foreground
+        elif previous and user32.IsWindow(previous):
+            # Sharing the game's input state lets this thread set the
+            # foreground, which Windows otherwise refuses a background process.
+            focused += 1
+            thread = user32.GetWindowThreadProcessId(foreground, None)
+            user32.AttachThreadInput(current_thread, thread, True)
+            user32.SetForegroundWindow(previous)
+            user32.AttachThreadInput(current_thread, thread, False)
+    return focused
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('stem', help='output name; local/timedemo/out/STEM-* must not exist yet')
@@ -178,6 +234,8 @@ def parse_args(argv=None):
     parser.add_argument('--sample-renderer', action='store_true', help='sample the renderer window thread')
     parser.add_argument('--stack-depth', type=int, help='frames per sampled stack (default 24, or 16 with --sample-all; at most 64)')
     parser.add_argument('--keep-intro', action='store_true', help='do not auto-skip logos and attract')
+    parser.add_argument('--foreground', action='store_true',
+                        help='show the game window normally instead of behind other windows')
     parser.add_argument('--frames', action='store_true',
                         help='dump a frame before each menu press into local/timedemo/out/STEM-frames')
     parser.add_argument('--attempts', type=int, default=2, help='sessions to try when menu navigation misses')
@@ -260,13 +318,22 @@ def run(args):
     def remember_initial_thread(*values, **keywords):
         created = create_process(*values, **keywords); initial['tid'] = created[3]; return created
     _winapi.CreateProcess = remember_initial_thread
+    startup = subprocess.STARTUPINFO()
+    if not args.foreground:
+        # The game's first window shows with this instead of activating.
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
     try:
         child = subprocess.Popen([str(exe), str(disc/'PS3_GAME'/'USRDIR'/'EBOOT.ELF')], cwd=workdir, env=env,
                                  stdout=stdout.open('wb'), stderr=log.open('wb'),
-                                 creationflags=subprocess.CREATE_NO_WINDOW)
+                                 creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=startup)
     finally:
         _winapi.CreateProcess = create_process
     print('pid', child.pid, flush=True)
+    behind, stop_behind, focused = None, threading.Event(), []
+    if not args.foreground:
+        behind = threading.Thread(target=lambda: focused.append(keep_behind(child.pid, stop_behind)), daemon=True)
+        behind.start()
     sampler = None
     status = 'incomplete'
     try:
@@ -343,6 +410,10 @@ def run(args):
             wait(.5)
         status = 'complete'
     finally:
+        if behind:
+            stop_behind.set(); behind.join(5)
+            if focused and focused[0]:
+                print(f'gave focus back from the game {focused[0]} times', flush=True)
         if sampler:
             try:
                 sampler.wait(120)
