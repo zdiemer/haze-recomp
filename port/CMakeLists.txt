@@ -543,9 +543,11 @@ if(PORT_ENABLE_SPU)
         set(HAZE_TRIPLET_SOURCE "${SPU_DIR}/spu_0041_at_00F2E380/spu_recomp.c")
         if(EXISTS "${HAZE_TRIPLET_SOURCE}")
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
+            # Image 42: the audited triplet copy, and whole functions as host
+            # code (haze_img42_native.c).
             set(HAZE_TRIPLET_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_spu_triplet/spu_recomp.c")
             add_custom_command(OUTPUT "${HAZE_TRIPLET_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" spu-triplet-copy
+                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" img42-native
                     "${HAZE_TRIPLET_SOURCE}" "${HAZE_TRIPLET_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_TRIPLET_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -667,6 +669,7 @@ add_executable(${PROJECT_NAME}
     haze_img41_native.c
     haze_spu_region.c
     haze_img40_native.c
+    haze_img42_native.c
     haze_graphics.cpp
     haze_graphics_live.cpp
     haze_menu_pointer.cpp
@@ -711,9 +714,10 @@ if(SPU_SOURCES)
     if(PS3RECOMP_NATIVE_FLOAT_RUNTIME AND WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang")
         # Image 40's host face test uses the same arithmetic (haze_spu_float.h).
         set_property(SOURCE ${SPU_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c"
             APPEND PROPERTY COMPILE_DEFINITIONS SPU_FLOAT_NATIVE_RUNTIME=1)
-        set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c" APPEND PROPERTY
-            COMPILE_OPTIONS -O2)
+        set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c" APPEND PROPERTY COMPILE_OPTIONS -O2)
     endif()
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_IMG41_PATCHED)
         set_property(SOURCE "${HAZE_IMG41_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"
@@ -722,6 +726,10 @@ if(SPU_SOURCES)
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_CURSOR_PATCHED)
         set_property(SOURCE "${HAZE_CURSOR_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_spu_region.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
+            APPEND PROPERTY COMPILE_DEFINITIONS HAZE_SPU_REGION_VALIDATE)
+    endif()
+    if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_TRIPLET_PATCHED)
+        set_property(SOURCE "${HAZE_TRIPLET_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_spu_region.c"
             APPEND PROPERTY COMPILE_DEFINITIONS HAZE_SPU_REGION_VALIDATE)
     endif()
     if(HAZE_SPU_BYTE_COMPARE)

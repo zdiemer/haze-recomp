@@ -262,6 +262,8 @@ if ($Test) {
         if ($LASTEXITCODE -ne 0) { throw 'Native triplet-copy full-state oracle failed.' }
         & $python "$root/tests/test_spu_triplet_patch.py"
         if ($LASTEXITCODE -ne 0) { throw 'Native triplet-copy patch guards failed.' }
+        & $python "$root/tests/test_img42_native.py"
+        if ($LASTEXITCODE -ne 0) { throw 'Image-42 host functions differ from their translations.' }
         $cursorOracle = Join-Path $root 'local/cursor_oracle.c'
         & $python "$root/scripts/patch.py" oracle-cursor "$assets/generated/spu/spu_0039_at_00F1C100/spu_recomp.c" $cursorOracle
         if ($LASTEXITCODE -ne 0) { throw 'Native cursor oracle extraction failed.' }
