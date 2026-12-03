@@ -56,9 +56,6 @@ range. This is a gameplay check of one checkpoint, not a full campaign pass.
 
 ## Texture streaming at checkpoint load
 
-Texture pop-in after a checkpoint load is separate. Dense frame captures show
-some surfaces using a low-resolution mip for several seconds after the fade-in
-before their sharp textures arrive. The streamer tick (`006A6BE8`) advances
-per-texture state using timers derived from the frame time. Its request states
-are not yet traced well enough to change safely, so this setting does not
-change texture streaming.
+Texture blur after a checkpoint load is separate from this setting. It came
+from the texture streamer's mip fade, which is now removed; see
+[texture streaming](texture-streaming.md).
