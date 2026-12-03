@@ -15,7 +15,7 @@ PATCHES = (
     'job13-native', 'job-dispatch-trace', 'job-list-wait', 'job-wait', 'local-dispatch', 'menu-input',
     'menu-lifetime', 'menu-material', 'menu-pages', 'movie-poll', 'native-cursor',
     'producer-profile', 'save-status', 'savedata', 'slot-copy', 'spu-idle',
-    'spu-triplet-copy', 'stack-saves', 'startup-splash', 'teammate-name', 'title-prompt',
+    'spu-triplet-copy', 'stack-saves', 'startup-splash', 'teammate-name', 'texture-fade', 'title-prompt',
     'vp-upload',
 )
 ORACLES = {
@@ -39,7 +39,7 @@ REGISTRATIONS = {
     'spu-triplet-copy': 'spu_begin_image(42); spu_0041_at_00F2E380_spu_recomp_register();',
 }
 LATIN1_PATCHES = {'audio-tick', 'character-lod', 'job-list-wait', 'menu-lifetime', 'menu-material', 'menu-pages',
-                 'movie-poll', 'save-status'}
+                 'movie-poll', 'save-status', 'texture-fade'}
 
 
 def main():
