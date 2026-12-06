@@ -1,7 +1,7 @@
 # Controls settings
 
 Work in progress for #23, stacked on the native settings infrastructure in
-#58. **Settings > Control Setup** opens PC Controls. The pause menu references
+#58. **Settings > Control Setup** opens the PC Control Setup page. The pause menu references
 the same retail page; running that route during gameplay remains an acceptance
 check.
 

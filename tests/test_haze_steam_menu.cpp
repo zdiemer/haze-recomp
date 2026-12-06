@@ -57,7 +57,7 @@ int main() {
     SetEnvironmentVariableW(L"HAZE_LAUNCHER_ARGUMENTS",L"--shared-root \"C:/Haze data\" --savedata \"C:/My saves\"");
     owner=reinterpret_cast<HWND>(uintptr_t(1)); foreground=owner;
     haze_steam_menu_register(); open();
-    assert(haze_menu_view().rows.size()==3 && haze_menu_view().title=="ADD TO STEAM");
+    assert(haze_menu_view().rows.size()==3 && haze_menu_view().title=="Add to Steam");
     assert(steam_menu::selected.empty()); send(K::Apply); assert(!installs && haze_menu_view().error);
     const auto accounts=steam_menu::rows()[0].choices;
     assert(accounts[1].value=="42" && accounts[1].label=="Account 42 - Zo\xc3\xab");

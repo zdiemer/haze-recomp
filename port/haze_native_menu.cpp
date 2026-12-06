@@ -660,6 +660,16 @@ void haze_native_popup_material(ppu_context* ctx,uint32_t widget) {
     }
     *ctx=saved;
 }
+// A widget of the context by resource name, from its registry table.
+uint32_t named(uint32_t context,const char* name) {
+    const auto count=vm_read32(context+0x1f4),data=vm_read32(context+0x1f0),stride=vm_read32(context+0x1f8);
+    if (!valid(data) || count>65536 || stride<8 || stride>0x100) return 0;
+    for (uint32_t i=0;i<count;++i) {
+        const auto widget=vm_read32(data+i*stride);
+        if (valid(widget) && id(widget)==name) return widget;
+    }
+    return 0;
+}
 void haze_native_menu_page(ppu_context* ctx,uint32_t page) {
     if (!valid(page)) return;
     const auto name=id(page);
@@ -682,6 +692,12 @@ void haze_native_menu_page(ppu_context* ctx,uint32_t page) {
     // The main list is a native resource-owned container. Insert the new handles
     // at its beginning because the list renders handles in reverse order.
     const std::string parent=main ? "fefl_DC_cntr2" : "ingm_DC_cntr2";
+    // Rows follow the retail entries in this order; Quit to Desktop is last on
+    // both menus. Action 8 opens Player Profile, 5 Add to Steam, 4 Quit.
+    struct Row { const char* text; int action; };
+    static const Row main_rows[]={{"Player Profile",8},{"Add to Steam",5},{"Quit to Desktop",4}};
+    static const Row pause_rows[]={{"Quit to Desktop",4}};
+    const auto* rows=main ? main_rows : pause_rows;
     for (unsigned i=0;i<(main ? 3u:1u);++i) {
         const auto widget=create(ctx,"text",next_id(),props(parent,int(i)));
         if (!widget || !attach(ctx,widget)) return;
@@ -690,10 +706,13 @@ void haze_native_menu_page(ppu_context* ctx,uint32_t page) {
         const auto last=vm_read64(items+(count-1)*8);
         for (uint32_t j=count-1;j>0;--j) vm_write64(items+j*8,vm_read64(items+(j-1)*8));
         vm_write64(items,last);
-        label(ctx,widget,i==2 ? "Player Profile" : i ? "Add to Steam" : "Quit to Desktop");
+        label(ctx,widget,rows[i].text);
         main_roots[widget]=page;
-        bind(ctx,widget,{0,HazeMenuCommandKind::Activate,{},0,0,i==2 ? 8 : int(i)+4});
+        bind(ctx,widget,{0,HazeMenuCommandKind::Activate,{},0,0,rows[i].action});
     }
+    // Retail "Quit" (STR_END_GAME) returns to the main menu; name it apart
+    // from the Quit to Desktop row below it.
+    if (pause) label(ctx,named(target_context,"ingm_DC_text7"),"Quit to Main Menu");
     main_handles[page]=vm_read32(page+0x28);
 }
 void haze_native_menu_context_reset(ppu_context* ctx,uint32_t context) {

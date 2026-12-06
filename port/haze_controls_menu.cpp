@@ -118,7 +118,7 @@ void update(bool focused) {
 }
 }
 void haze_controls_menu_register() {
-    HazeMenuProvider page; page.title="CONTROLS";
+    HazeMenuProvider page; page.title="Control Setup";
     page.begin=[] { close_capture(); error.clear(); ready=haze_control_load(haze_input_config_path(),document,error); edited=ready ? document.values : haze_control_defaults(); };
     page.defaults=[] { edited=haze_control_defaults(); error.clear(); };
     page.rows=[] {

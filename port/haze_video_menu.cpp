@@ -80,7 +80,7 @@ std::vector<HazeMenuRow> rows() {
 }
 void haze_video_menu_register() {
     HazeMenuProvider provider;
-    provider.title="VIDEO";
+    provider.title="Video Setup";
     provider.begin=[] {
         loaded=haze_graphics_state(); edited=loaded.configured; video_dialog={}; preview_revision=loaded.display_preview;
         if (preview_revision) { video_dialog.revision=++video_revision; video_status(); }

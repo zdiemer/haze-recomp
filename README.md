@@ -134,7 +134,7 @@ Setup) saves the window's current image, as shown, to `Pictures\Haze Recomp`
 as a PNG named by date and time. A short notice confirms the file name; it is
 not part of the image. Screenshots work during gameplay, menus and movies.
 
-**Settings > Control Setup** opens PC Controls for bindings, sensitivity,
+**Settings > Control Setup** opens the PC Control Setup page for bindings, sensitivity,
 deadzones, vibration and prompt style. Select a binding to capture an input, review any
 conflicts, then **Apply**. **Back** discards edits; **Defaults** requires Apply.
 **Game control options** opens the original controller layout and toggle/hold
@@ -148,15 +148,16 @@ letters, digits, underscores, or hyphens and must start with a letter. The name
 is stored alongside your saves in `player-name.txt`; changing it preserves the
 internal profile key, existing save directories, and campaign progression.
 
-The main-menu footer opens **Desktop Options** through the current Select
-binding (Tab by default) or a mouse click. **Add to Steam** lets you select a
-local account and confirm registration with the executable launcher and artwork;
-close Steam first. The pause-menu footer opens **Quit to Desktop** directly.
-Quit confirmation defaults to Cancel and waits for active saves and settings
-before shutting down.
+The main menu lists **Campaign**, **Multiplayer** and **Settings**, then
+**Player Profile**, **Add to Steam** and **Quit to Desktop**. **Add to Steam**
+lets you select a local account and confirm registration with the executable
+launcher and artwork; close Steam first. The pause menu ends with **Quit to
+Main Menu** (the game's own Quit) and **Quit to Desktop**. Quit to Desktop
+confirmation defaults to Cancel and waits for active saves and settings before
+shutting down.
 
-Open **Video Setup** or **Sound Setup** from the main or pause menu for PC
-Video and Audio settings. Changes are staged until **Apply**; **Back** discards
+**Settings > Video Setup** and **Settings > Sound Setup** (also on the pause
+menu) open the PC video and sound pages. Changes are staged until **Apply**; **Back** discards
 edits. Display changes offer a 15-second **Keep/Revert** confirmation. Render
 resolution and shadow resolution require restarting.
 

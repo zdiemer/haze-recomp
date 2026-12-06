@@ -124,7 +124,7 @@ HazeCoopAction haze_coop_take_action() { std::lock_guard lock(action_mutex); aut
 void haze_coop_menu_register() {
     for(bool host:{true,false}) {
         HazeMenuProvider provider;
-        provider.title=host ? "HOST CO-OP":"JOIN CO-OP";
+        provider.title=host ? "Host Co-op":"Join Co-op";
         provider.begin=[host] { hosting=host; lan=false; feedback=haze_coop_settings_error(); dialog={}; };
         provider.rows=rows;
         provider.change=[](const std::string& key,const std::string& value) {
