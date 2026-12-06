@@ -90,6 +90,7 @@ static int g_ld_fullscreen_requested,g_ld_fullscreen_state,g_ld_display_focused;
 static unsigned g_ld_aa,g_ld_anisotropy;
 static float g_ld_mip_bias,g_ld_sharpening,g_ld_exposure;
 static int g_ld_vsync;
+static int g_ld_tearing=-1;
 static rsx_postprocess g_ld_postprocess;
 static struct { unsigned host_w,host_h; } g_ld_resolution;
 static LONGLONG g_ld_qpc_frequency=1000000;

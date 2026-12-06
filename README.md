@@ -187,13 +187,22 @@ The boot log lists every GPU and reports the one in use, its driver, feature
 level, memory and whether it drives the game's display; rendering on a GPU
 that doesn't drive the display works, but Windows copies each frame across.
 
+**Variable refresh (tearing)** lets windowed and borderless frames show as
+soon as they are ready instead of waiting for Windows' composition, which is
+what G-SYNC and FreeSync displays need; on a fixed-refresh display those
+frames can tear. Automatic (`tearing = auto`) allows it only when VSync is
+Off; On also allows it with Automatic VSync and a frame limit, the usual
+setup for a variable-refresh display; Off never allows it. It is never used
+with VSync On or in exclusive fullscreen, or where Windows doesn't support
+it; the boot log reports which applies.
+
 Sound follows the Windows default output device. Changing the default,
 unplugging a headset or resuming from sleep moves it to the current default
 within about a second, without restarting; with no output device the game keeps
 running silently and picks one up when it appears.
 
 Alternatively, edit [config/graphics.ini](config/graphics.ini), then press **F6** to apply
-filtering, FXAA, sharpening, exposure, VSync, frame-limit, aspect-ratio, character-detail and performance-overlay changes live.
+filtering, FXAA, sharpening, exposure, VSync, variable-refresh, frame-limit, aspect-ratio, character-detail and performance-overlay changes live.
 Editing alone does not apply changes; the window title reports the reload result.
 Display mode, monitor, window size, render resolution, render scale and shadow
 resolution changes made in the file require restarting.

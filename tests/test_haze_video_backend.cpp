@@ -17,6 +17,11 @@ int main() {
     assert(!haze_video_prepare(&bad_overlay,error,sizeof error));
     bad_overlay=high; bad_overlay.aspect_stretch=2;
     assert(!haze_video_prepare(&bad_overlay,error,sizeof error));
+    bad_overlay=high; bad_overlay.tearing=2;
+    assert(!haze_video_prepare(&bad_overlay,error,sizeof error));
+    bad_overlay=high; bad_overlay.tearing=-2;
+    assert(!haze_video_prepare(&bad_overlay,error,sizeof error));
+    high.tearing=1;
     haze_overlay_pipeline=false;
     assert(!haze_video_prepare(&high,error,sizeof error));
     haze_overlay_pipeline=true;
@@ -33,6 +38,7 @@ int main() {
     assert(haze_video_prepare(&high,error,sizeof error)); haze_video_finish(1);
     assert(overlay_mode==2 && overlay_corner==3);
     assert(aspect_stretch==0); // committed with the other live settings
+    assert(g_ld_tearing==1);
     assert(g_ld_postprocess.output && g_ld_anisotropy==16 && !g.n_samplers && !g.smp_ring_used && !g.smp_keys[0] && !g.smp_used[0]);
     assert(sampler_pages_reset_calls==1);
     assert(g_ld_frame_limiter.period==16667 && g_ld_frame_limiter.last_present==0);
@@ -40,11 +46,11 @@ int main() {
     int count=allocated; high.exposure=1;
     assert(haze_video_prepare(&high,error,sizeof error)); haze_video_finish(1);
     assert(allocated==count && g_ld_exposure==1);
-    haze_video_live low={0,1,0,0,0,0,0};
+    haze_video_live low={0,1,0,0,0,0,0}; low.tearing=-1;
     assert(haze_video_prepare(&low,error,sizeof error));
     assert(g_ld_postprocess.output); // Old resources survive until commit.
     haze_video_finish(1);
-    assert(!g_ld_postprocess.output && g_ld_frame_limiter.period==0 && g_ld_anisotropy==1);
+    assert(!g_ld_postprocess.output && g_ld_frame_limiter.period==0 && g_ld_anisotropy==1 && g_ld_tearing==-1);
     flush_failure=1;
     count=released;
     assert(!haze_video_prepare(&high,error,sizeof error));

@@ -381,7 +381,10 @@ if(WIN32)
     # reports it; device, queue and swap-chain ownership are unchanged.
     # The GPU memory check queries the device's adapter every 128 presents and
     # only records numbers; init now stops if a fixed buffer cannot be made.
-    if(NOT HAZE_RSX_HASH STREQUAL "45d3c3d2034d961590762723aeb8d09d7ed4dbe9d0b375c93cef0d31ff1265fd")
+    # Tearing presentation adds a swap-chain creation flag that every
+    # ResizeBuffers repeats, and a Present flag chosen per present; the live
+    # transaction only sets the policy integer.
+    if(NOT HAZE_RSX_HASH STREQUAL "455fd11819fa705ead41d1eb9f78d62e17c5551efef6b237b96b69b9e346bb20")
         message(FATAL_ERROR "Renderer changed: audit the Haze live-settings transaction before building")
     endif()
     # Capture while DXGI still owns this backbuffer, before Present rotates it.
