@@ -573,7 +573,10 @@ void skip_disabled_default(ppu_context* ctx) {
     }
     // The load callbacks finish within a few frames; never move the cursor later.
     if (ticks>=120) return;
-    ++ticks;
+    // A row disabled by its resource is already disabled on the first tick,
+    // before the page's own opening highlight has been drawn; moving it then
+    // leaves the bar and hint on the old row.
+    if (++ticks<10) return;
     const auto count=vm_read32(target_context+0x1f4),data=vm_read32(target_context+0x1f0),stride=vm_read32(target_context+0x1f8);
     if (!valid(data) || count>65536 || stride<8 || stride>0x100) return;
     for (uint32_t i=0;i<count;++i) {
