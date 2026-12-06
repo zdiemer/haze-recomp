@@ -167,7 +167,13 @@ shutting down.
 **Settings > Video Setup** and **Settings > Sound Setup** (also on the pause
 menu) open the PC video and sound pages. Changes are staged until **Apply**; **Back** discards
 edits. Display changes offer a 15-second **Keep/Revert** confirmation. Render
-resolution and shadow resolution require restarting.
+resolution, render scale and shadow resolution require restarting.
+
+**Render scale** (50–200%) renders at that percentage of the render resolution
+and scales the image to the window, for example 75% of an automatic 2560x1440 is
+1920x1080. Lower values reduce GPU work at the cost of a softer image; values
+above 100% supersample for smoother edges. They don't reduce the game's CPU
+work, so they help most when the GPU is the limit.
 
 Sound follows the Windows default output device. Changing the default,
 unplugging a headset or resuming from sleep moves it to the current default
@@ -177,8 +183,8 @@ running silently and picks one up when it appears.
 Alternatively, edit [config/graphics.ini](config/graphics.ini), then press **F6** to apply
 filtering, FXAA, sharpening, exposure, VSync, frame-limit, aspect-ratio, character-detail and performance-overlay changes live.
 Editing alone does not apply changes; the window title reports the reload result.
-Display mode, monitor, window size, render resolution, and shadow resolution
-changes made in the file require restarting.
+Display mode, monitor, window size, render resolution, render scale and shadow
+resolution changes made in the file require restarting.
 
 The Video page offers **Performance overlay** (Off / Compact / Expanded) and
 **Overlay position** (four corners). **F7** cycles modes during gameplay or menus
