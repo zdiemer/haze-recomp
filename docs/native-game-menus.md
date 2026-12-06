@@ -55,6 +55,13 @@ the next enabled row below through the game's own highlight call (`002EF780`).
 The disabled row stays reachable, so its "cannot continue" hint can still be
 read. Rows with a checkpoint keep their original default highlight.
 
+The move waits ten ticks after the page opens. Unranked Multiplayer's Skirmish
+row (`fefl_KS_text28`) is disabled by its resource, so it is already disabled on
+the first tick; moving the highlight then, before the page has drawn its own
+opening highlight, left the bar and hint on Skirmish while the selection had
+moved, and Select did nothing. The page now opens on Find a Match with Skirmish
+greyed, and Find a Match and Create Match open their pages.
+
 ## Supported guest boundaries
 
 | Native page | Provider |
