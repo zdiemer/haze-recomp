@@ -86,7 +86,9 @@ aspect fitting and before the performance overlay and notices, to
 reaches the CPU through a fence a frame later and a worker thread encodes the
 PNG, so the render thread does not wait; at most two screenshots save at once,
 and a press while one is being captured waits for it. A two-line notice shows
-the result for four seconds.
+the result for four seconds. For scripted runs with the window in the
+background, `HAZE_SCREENSHOT_TRIGGER=<file>` takes a screenshot each time that
+file appears, and deletes it.
 
 F1 controls mouse capture, F6 reloads graphics settings, and F7 cycles the
 performance overlay. These cannot be bound: capture explains the reservation,

@@ -115,7 +115,15 @@ std::wstring haze_screenshot_name(const SYSTEMTIME& t,unsigned attempt) {
     return out+L".png";
 }
 extern "C" void haze_screenshot_request(void) { requested.store(true); }
-extern "C" int haze_screenshot_take_request(void) { return requested.exchange(false) ? 1 : 0; }
+extern "C" int haze_screenshot_take_request(void) {
+    // Diagnostics: HAZE_SCREENSHOT_TRIGGER=<file> takes one screenshot each
+    // time the file appears (it is deleted), so scripted runs with the window
+    // in the background can capture what is presented.
+    static const wchar_t* trigger=_wgetenv(L"HAZE_SCREENSHOT_TRIGGER");
+    if (trigger && *trigger && GetFileAttributesW(trigger)!=INVALID_FILE_ATTRIBUTES && DeleteFileW(trigger))
+        requested.store(true);
+    return requested.exchange(false) ? 1 : 0;
+}
 extern "C" void haze_screenshot_save(uint8_t* rgba,uint32_t width,uint32_t height) {
     if (!rgba) { haze_overlay_notice("SCREENSHOT FAILED","NOT ENOUGH MEMORY"); return; }
     if (in_flight.fetch_add(1)>=max_in_flight) {
