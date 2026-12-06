@@ -824,6 +824,8 @@ if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/app.rc")
 endif()
 include(windows-icon.cmake)
 haze_local_icon(${PROJECT_NAME})
+include(windows-version.cmake)
+haze_version_resource(${PROJECT_NAME} "Haze Recomp")
 
 target_include_directories(${PROJECT_NAME} PRIVATE
     "${RECOMP_DIR}"                            # the generated ppu_recomp.h
