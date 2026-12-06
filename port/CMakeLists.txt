@@ -384,7 +384,9 @@ if(WIN32)
     # Tearing presentation adds a swap-chain creation flag that every
     # ResizeBuffers repeats, and a Present flag chosen per present; the live
     # transaction only sets the policy integer.
-    if(NOT HAZE_RSX_HASH STREQUAL "455fd11819fa705ead41d1eb9f78d62e17c5551efef6b237b96b69b9e346bb20")
+    # The scanout refresh skips an empty client area (a window mid-restore) and
+    # names the monitor when it resizes; neither touches guest state.
+    if(NOT HAZE_RSX_HASH STREQUAL "4a76290cd790fd1ead94f0137ba4f24cc32732f92efa94e57812463e2dce5266")
         message(FATAL_ERROR "Renderer changed: audit the Haze live-settings transaction before building")
     endif()
     # Capture while DXGI still owns this backbuffer, before Present rotates it.

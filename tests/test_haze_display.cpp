@@ -48,12 +48,24 @@ int main() {
     _putenv_s("RSX_WINDOW_MODE","windowed"); _putenv_s("RSX_WINDOW_SIZE","960x540");
     assert(haze_display_apply(hwnd)); GetClientRect(hwnd,&client);
     assert(client.right==960 && client.bottom==540 && (GetWindowLongPtrA(hwnd,GWL_STYLE)&WS_CAPTION));
-    _putenv_s("RSX_MONITOR","16"); if(monitors.size()<16) assert(!haze_display_apply(hwnd));
+    assert(!haze_display_missing_monitor());
+    if(monitors.size()<16) {
+        // Startup falls back to the primary monitor; the settings page's
+        // explicit configuration still refuses the missing monitor.
+        _putenv_s("RSX_MONITOR","16"); _putenv_s("RSX_WINDOW_MODE","borderless");
+        haze_display_defaults detected{}; assert(haze_display_detect("16",detected));
+        assert(haze_display_missing_monitor()==16);
+        assert(haze_display_apply(hwnd));
+        MONITORINFO placed{sizeof(placed)}; assert(GetMonitorInfoA(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONULL),&placed));
+        assert(placed.dwFlags&MONITORINFOF_PRIMARY);
+        assert(!haze_display_configure(hwnd,"windowed","16","960x540",false));
+        assert(!haze_display_detect("x",detected) && !haze_display_detect("0",detected));
+    }
     assert(!haze_display_apply(nullptr));
     unsigned w=0,h=0;
     fit_window(640,480,16,39,w,h); assert(w==624 && h==351);
     fit_window(1920,1080,16,39,w,h); assert(w==1280 && h==720);
     fit_window(800,400,24,60,w,h); assert(w<=776 && h<=340);
     DestroyWindow(hwnd); UnregisterClassA(wc.lpszClassName,wc.hInstance);
-    std::puts("Display windows: exact client pixels, each monitor's borderless bounds, fullscreen placement, windowed restoration and missing-monitor rejection passed.");
+    std::puts("Display windows: exact client pixels, each monitor's borderless bounds, fullscreen placement, windowed restoration, startup fallback from a missing monitor and its rejection in settings passed.");
 }

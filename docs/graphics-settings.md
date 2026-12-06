@@ -2,8 +2,8 @@
 
 The player-facing settings are described in the README and in
 [config/graphics.ini](../config/graphics.ini). This page records how the
-port chooses a GPU, presents frames and picks an automatic render resolution,
-and how to check them.
+port chooses a GPU, presents frames, follows window and monitor changes and
+picks an automatic render resolution, and how to check them.
 
 ## Render GPU (`gpu`, `RSX_GPU`)
 
@@ -54,6 +54,64 @@ presentation switches between `with tearing` and `without tearing`.
 Checked on 2026-12-06 with the D3D12 debug layer for each row above plus
 VSync `on`: no validation errors or failed presents. Exclusive fullscreen and
 the on-screen result on a variable-refresh display were not checked.
+
+## Window and display lifecycle
+
+What stays fixed and what follows the window:
+
+- **Fixed for the session:** render resolution, render scale and shadow
+  resolution (internal surfaces), the GPU, and the startup display mode,
+  monitor and window size from `graphics.ini`. The Video page can preview and
+  keep a new display mode, monitor or window size live (15-second
+  confirmation). The others need a restart.
+- **Follows the window:** the swap-chain buffers always match the window's
+  client area. Minimizing, restoring, resizing a windowed window, or moving
+  any window to another monitor resizes them after the frames in flight
+  finish. The image is then fitted (16:9 with bars) or stretched into it, so
+  internal rendering never changes size. The log records each resize as
+  `[display] scanout WxH on \\.\DISPLAYn`.
+- **While minimized:** the swap chain keeps its size. A window caught
+  mid-restore with an empty client area keeps its buffers, rather than
+  briefly resizing them to the render size (fixed in #17).
+- **Missing monitor at startup:** if `monitor` names a display that isn't
+  connected (unplugged, undocked), Haze starts on the primary monitor, logs
+  `Monitor N unavailable ... using the primary monitor`, and shows a notice.
+  The saved setting is kept for when the monitor returns. Choosing a missing
+  monitor on the Video page is still refused. Before #17, startup stopped.
+- **Exclusive fullscreen:** the renderer requests DXGI fullscreen when the
+  window has focus. If Windows refuses, it presents borderless; on focus loss
+  DXGI leaves fullscreen and the renderer refreshes its buffers, then retries
+  when focus returns.
+- **Topmost:** no mode makes the window topmost.
+
+### Test matrix (2026-12-06, RTX 5080, four monitors at 96 DPI)
+
+Run on the deck checkpoint with the window kept behind other windows. A
+script changed the window and took a screenshot (`HAZE_SCREENSHOT_TRIGGER`)
+after each step. Each screenshot matched the client size and showed a live,
+correctly framed frame. There were no `[d3d-fail]` lines, and the window was
+never topmost.
+
+| Mode | Steps | Result |
+|---|---|---|
+| Borderless | minimize, restore | buffers kept while minimized; live image after restore |
+| Borderless | move to the 1920x1080 monitor and back, half size, full size | buffers followed each size |
+| Windowed 1280x720 | minimize, restore (twice) | no resize; live image |
+| Windowed | client 1600x900, 1000x1000, 640x360, 2000x700 | buffers followed; image fitted with bars |
+| Windowed | move to the 1920x1080 monitor and back | buffers followed; monitor named in the log |
+| Borderless, `monitor = 9` | startup | started on the primary monitor |
+
+Not covered by this matrix:
+
+- **Needs an interactive desktop:** focus, Alt+Tab and mouse capture/release;
+  successful exclusive fullscreen entry, exit and reacquisition. Test runs
+  must stay behind other windows, and Windows only grants fullscreen and
+  focus to the foreground window. Refusal and fallback were checked earlier.
+- **Different DPI:** every monitor here is at 96 DPI. The process is
+  per-monitor DPI aware (v2) and sizes windowed frames for the monitor's DPI.
+- **Changing desktop resolution, and unplugging a monitor while playing:**
+  not tried, because both would rearrange the desktop in use. Moving the
+  window between monitors exercises the same buffer path.
 
 ## Automatic render resolution and GPU memory
 

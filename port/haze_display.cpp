@@ -10,13 +10,18 @@
 #include <cstring>
 #include <vector>
 namespace {
+unsigned missing_monitor;
 BOOL CALLBACK collect_monitor(HMONITOR monitor,HDC,LPRECT,LPARAM data) {
     MONITORINFOEXA info{}; info.cbSize=sizeof(info);
     if (GetMonitorInfoA(monitor,&info))
         reinterpret_cast<std::vector<MONITORINFOEXA>*>(data)->push_back(info);
     return TRUE;
 }
-bool select_monitor(const char* choice, std::vector<MONITORINFOEXA>& monitors, size_t& selected) {
+// A saved monitor number can outlive the display (unplugged, or a dock).
+// Startup then uses the primary monitor and records the missing number; an
+// explicit choice in the settings page (fallback=false) is still refused.
+bool select_monitor(const char* choice, std::vector<MONITORINFOEXA>& monitors, size_t& selected,
+                    bool fallback=false) {
     if (!EnumDisplayMonitors(nullptr,nullptr,collect_monitor,reinterpret_cast<LPARAM>(&monitors)) || monitors.empty()) {
         std::fprintf(stderr,"[display] Cannot enumerate monitors\n"); return false;
     }
@@ -28,9 +33,14 @@ bool select_monitor(const char* choice, std::vector<MONITORINFOEXA>& monitors, s
         char* end=nullptr;
         const long number=std::strtol(choice,&end,10);
         if(*end || number<1 || static_cast<size_t>(number)>monitors.size()) {
-            std::fprintf(stderr,"[display] Monitor %s unavailable (%zu connected)\n",choice,monitors.size()); return false;
-        }
-        selected=number-1;
+            if(!fallback || *end || number<1) {
+                std::fprintf(stderr,"[display] Monitor %s unavailable (%zu connected)\n",choice,monitors.size()); return false;
+            }
+            for(size_t i=0;i<monitors.size();++i) if(monitors[i].dwFlags&MONITORINFOF_PRIMARY) selected=i;
+            missing_monitor=static_cast<unsigned>(number);
+            std::fprintf(stderr,"[display] Monitor %s unavailable (%zu connected); using the primary monitor %zu\n",
+                choice,monitors.size(),selected+1);
+        } else selected=number-1;
     }
     return true;
 }
@@ -59,7 +69,7 @@ bool haze_display_detect(const char* choice, haze_display_defaults& defaults) {
     const auto previous=set_context ? set_context(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) : nullptr;
     std::vector<MONITORINFOEXA> monitors;
     size_t selected=0;
-    const bool found=select_monitor(choice,monitors,selected);
+    const bool found=select_monitor(choice,monitors,selected,true);
     if(found) {
         const auto& monitor=monitors[selected];
         // Render at the largest 16:9 size within the desktop: the game's image
@@ -99,7 +109,7 @@ bool haze_display_detect(const char* choice, haze_display_defaults& defaults) {
     if(previous) set_context(previous);
     return found;
 }
-bool haze_display_configure(void* window,const char* mode,const char* choice,const char* window_size,bool activate) {
+static bool configure(void* window,const char* mode,const char* choice,const char* window_size,bool activate,bool fallback) {
     HWND hwnd=static_cast<HWND>(window);
     if (!IsWindow(hwnd) || GetWindowThreadProcessId(hwnd,nullptr)!=GetCurrentThreadId() || !mode ||
         (std::strcmp(mode,"windowed") && std::strcmp(mode,"borderless") && std::strcmp(mode,"fullscreen"))) return false;
@@ -107,7 +117,7 @@ bool haze_display_configure(void* window,const char* mode,const char* choice,con
     if(rsx_render_resolution_parse(&size,1280,720,window_size)<0) return false;
     std::vector<MONITORINFOEXA> monitors;
     size_t selected=0;
-    if(!select_monitor(choice,monitors,selected)) return false;
+    if(!select_monitor(choice,monitors,selected,fallback)) return false;
     for(size_t i=0;i<monitors.size();++i)
         std::fprintf(stderr,"[display] monitor %zu: %s %ldx%ld%s\n",i+1,monitors[i].szDevice,
             monitors[i].rcMonitor.right-monitors[i].rcMonitor.left,
@@ -147,10 +157,14 @@ bool haze_display_configure(void* window,const char* mode,const char* choice,con
     std::fprintf(stderr,"[display] mode=%s monitor=%zu client=%ldx%ld\n",mode,selected+1,client.right,client.bottom);
     return true;
 }
+bool haze_display_configure(void* window,const char* mode,const char* choice,const char* window_size,bool activate) {
+    return configure(window,mode,choice,window_size,activate,false);
+}
 bool haze_display_apply(void* window) {
     const char* mode=std::getenv("RSX_WINDOW_MODE");
-    return haze_display_configure(window,mode ? mode : "windowed",std::getenv("RSX_MONITOR"),std::getenv("RSX_WINDOW_SIZE"),true);
+    return configure(window,mode ? mode : "windowed",std::getenv("RSX_MONITOR"),std::getenv("RSX_WINDOW_SIZE"),true,true);
 }
+unsigned haze_display_missing_monitor() { return missing_monitor; }
 #else
 bool haze_display_detect(const char*, haze_display_defaults& defaults) {
     defaults={1280,720,1280,720}; return true;
@@ -158,4 +172,5 @@ bool haze_display_detect(const char*, haze_display_defaults& defaults) {
 void haze_display_prepare() {}
 bool haze_display_apply(void*) { return true; }
 bool haze_display_configure(void*,const char*,const char*,const char*,bool) { return false; }
+unsigned haze_display_missing_monitor() { return 0; }
 #endif
