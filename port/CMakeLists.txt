@@ -373,7 +373,11 @@ if(WIN32)
     # also used by the display transaction). The present-scale pass and movie
     # staging texture are renderer-owned and reused only after the present
     # fence; the aspect policy is a plain flag the live transaction sets.
-    if(NOT HAZE_RSX_HASH STREQUAL "f51a25cce46801850a5e2c35bb01b875da52f0889397ce4e6d0879b17fe790da")
+    # Shader prefetch walks the FIFO into g.rsx via rsx_dispatch_method (not
+    # the method entry anchor), restores g.rsx before the draw continues, and
+    # its compile pool owns only HLSL and bytecode; PSOs and descriptors stay
+    # on the renderer thread, and the pool stops before the blob caches free.
+    if(NOT HAZE_RSX_HASH STREQUAL "095eb6a95a7bbed59bff0ad477b2f70ecc1c475d8d55113a4afc61e026890386")
         message(FATAL_ERROR "Renderer changed: audit the Haze live-settings transaction before building")
     endif()
     # Capture while DXGI still owns this backbuffer, before Present rotates it.

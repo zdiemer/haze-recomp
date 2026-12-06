@@ -310,7 +310,9 @@ def run_test(compiler: str, source: Path, output_dir: Path, profile: bool) -> No
             "shader_disk_cache_load('V', vs_hlsl, vs_length, vs_hash, slow_draw)" not in build_pso or \
             "shader_disk_cache_load('P', ps_hlsl, ps_length, ps_hash, slow_draw)" not in build_pso:
         raise AssertionError("shader disk loads do not receive the explicit scope")
-    if build_pso.count("slow_draw->event.d3d_compile_ticks +=") != 2 or \
+    # Vertex and pixel compiles overlap on the compile pool, so one window
+    # covers both (including any wait for a background compile).
+    if build_pso.count("slow_draw->event.d3d_compile_ticks +=") != 1 or \
             "slow_draw->event.create_graphics_pso_ticks +=" not in build_pso:
         raise AssertionError("compile/PSO creation phases are not individually timed")
     if "slow_draw->event.build_pso_ticks +=" not in get_pso:
