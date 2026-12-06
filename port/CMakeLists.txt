@@ -720,9 +720,11 @@ if(SPU_SOURCES)
         # Image 40's host face test uses the same arithmetic (haze_spu_float.h).
         set_property(SOURCE ${SPU_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"
             APPEND PROPERTY COMPILE_DEFINITIONS SPU_FLOAT_NATIVE_RUNTIME=1)
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"
             APPEND PROPERTY COMPILE_OPTIONS -O2)
     endif()
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_IMG41_PATCHED)
