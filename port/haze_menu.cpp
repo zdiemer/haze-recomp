@@ -1,4 +1,5 @@
 #include "haze_menu.h"
+#include <cstdlib>
 #include <algorithm>
 #include <atomic>
 #include <deque>
@@ -118,7 +119,10 @@ bool haze_menu_active() { return active.load(); }
 bool haze_menu_blocks_input() { return blocked.load(); }
 bool haze_menu_has_focus() {
 #ifdef _WIN32
-    return active && owner_window && GetForegroundWindow()==owner_window;
+    // HAZE_TEST_INPUT_FOCUS (diagnostics): scripted runs stay in the background,
+    // where pages such as Quit to Desktop would otherwise cancel themselves.
+    static const bool test_focus=std::getenv("HAZE_TEST_INPUT_FOCUS")!=nullptr;
+    return active && owner_window && (test_focus || GetForegroundWindow()==owner_window);
 #else
     return active;
 #endif

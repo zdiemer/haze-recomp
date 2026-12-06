@@ -29,7 +29,7 @@ void choose(int choice) {
 }
 void haze_quit_menu_register() {
     HazeMenuProvider provider;
-    provider.title="QUIT TO DESKTOP";
+    provider.title="Quit to Desktop";
     provider.guest_back=false;
     provider.begin=[] {
         const auto offer=haze_quit_offer();

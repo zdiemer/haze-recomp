@@ -35,7 +35,7 @@ std::vector<HazeMenuRow> rows() {
 }
 void haze_player_profile_menu_register() {
     HazeMenuProvider p;
-    p.title="PLAYER PROFILE"; p.guest_back=false;
+    p.title="Player Profile"; p.guest_back=false;
     p.begin=[] { edited=haze_player_name(); feedback=haze_player_profile_error(); dialog={}; };
     p.rows=rows;
     p.change=[](const std::string& key,const std::string& value) {

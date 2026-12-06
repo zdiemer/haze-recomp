@@ -2,8 +2,15 @@
 
 Issue #73 replaces the separate Win32 settings and Quit panels with Haze GUI
 resources on the supported BLUS30094 executable. Video, Audio and Controls use
-native text, sliders, toggles, highlights and input prompts. Quit to Desktop and
-Add to Steam are separate main-menu rows; the pause menu also has Quit to Desktop.
+native text, sliders, toggles, highlights and input prompts. Player Profile, Add
+to Steam and Quit to Desktop follow the retail main-menu rows, with Quit to
+Desktop last. The pause menu also ends with Quit to Desktop; its retail Quit
+(`ingm_DC_text7`, which returns to the main menu) is relabelled Quit to Main
+Menu. PC pages are titled like the rows that open them (Video Setup, Sound Setup,
+Control Setup, Player Profile, Add to Steam, Quit to Desktop) in the game's title
+case. The added rows have no localized hint string, so the description panel is
+blank while one is highlighted; writing the hint box directly switches it to
+literal text and later retail hints then show raw string IDs.
 Confirmation backgrounds use plain brushed metal without hexes.
 
 Player Profile is a main-menu provider with staged name editing, validation,
@@ -133,6 +140,12 @@ The material is procedural; no extracted game texture is redistributed. The
 existing hex-pattern menu background is not used for the popup interior.
 
 ## Validation
+
+Scripted menu runs keep the window in the background and press buttons through
+`PAD_FILE`. Set `HAZE_TEST_INPUT_FOCUS=1` for such runs: without focus, the
+startup hand-off after the intro never releases input (so PC pages never open)
+and Quit to Desktop cancels its confirmation at once. The variable only treats
+the window as focused for those checks; it is for diagnostics, not play.
 
 Profile-name regressions cover invalid/unsupported names, length limits,
 restart persistence, a denied atomic replacement, unchanged campaign files,

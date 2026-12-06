@@ -87,7 +87,7 @@ void choose(int index) {
 void haze_steam_menu_register() {
     using namespace steam_menu;
     HazeMenuProvider provider;
-    provider.title="ADD TO STEAM"; provider.begin=[] { menu_generation=haze_quit_offer().generation; steam_menu::refresh(); }; provider.defaults=steam_menu::refresh; provider.rows=steam_menu::rows;
+    provider.title="Add to Steam"; provider.begin=[] { menu_generation=haze_quit_offer().generation; steam_menu::refresh(); }; provider.defaults=steam_menu::refresh; provider.rows=steam_menu::rows;
     provider.change=[](const std::string& key,const std::string& value) {
         if (key!="profile") return;
         if (value.empty() || std::any_of(profiles.begin(),profiles.end(),[&](const auto& p){return p.account_id==value;})) steam_menu::selected=value;

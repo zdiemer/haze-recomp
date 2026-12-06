@@ -455,7 +455,12 @@ int poll(u32 port, CellPadHostInput* input, void*) {
     auto finish=[&] {
         // A stale neutral controller snapshot from focus loss must not release
         // the transition gate before the window thread samples the held pad.
-        const bool ready=focused && (!gamepad_initialized || controller_sample_focused);
+        // HAZE_TEST_INPUT_FOCUS: scripted runs keep the window in the
+        // background and drive the guest through PAD_FILE, so no focused
+        // neutral report would ever end the startup hand-off (and with it the
+        // PC menu pages, which wait for it). Diagnostics only.
+        static const bool test_focus=std::getenv("HAZE_TEST_INPUT_FOCUS")!=nullptr;
+        const bool ready=test_focus || (focused && (!gamepad_initialized || controller_sample_focused));
         const bool owned=startup_skip.owns_input();
         input->buttons=startup_skip.filter(now,input->buttons,ready,CELL_PAD_CTRL_CROSS);
         if (owned) {

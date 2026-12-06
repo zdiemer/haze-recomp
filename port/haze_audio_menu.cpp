@@ -16,7 +16,7 @@ HazeMenuApply result(std::string& message) {
 }
 void haze_audio_menu_register() {
     HazeMenuProvider page;
-    page.title="AUDIO";
+    page.title="Sound Setup";
     page.begin=[] { loaded=haze_audio_state(); edited=loaded.values; };
     page.defaults=[] { edited=loaded.defaults; };
     page.rows=[] {
