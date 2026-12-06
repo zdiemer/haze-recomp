@@ -170,6 +170,9 @@ HazeInputFamily family(SDL_Gamepad* pad) {
 }
 Source stick_sources[]={axis_source+SDL_GAMEPAD_AXIS_LEFTX,axis_source+SDL_GAMEPAD_AXIS_LEFTY,
     axis_source+SDL_GAMEPAD_AXIS_RIGHTX,axis_source+SDL_GAMEPAD_AXIS_RIGHTY};
+// PC action: a press of this source on the selected controller saves a screenshot.
+Source screenshot_source;
+bool screenshot_held=false;
 float read_source(const Device& device,const Source& source) {
     const auto& raw=source.raw;
     if (raw.kind==HazeRawSource::Button)
@@ -280,6 +283,7 @@ void update_capture() {
 
 void haze_gamepad_configure(const char* path) {
     for (auto& b:bindings) b.source=source(setting(path,"ControllerBindings",b.name,b.fallback));
+    screenshot_source=source(setting(path,"ControllerBindings","Screenshot","None"));
     const char* keys[]={"MoveX","MoveY","LookX","LookY"};
     const char* defaults[]={"leftx","lefty","rightx","righty"};
     for (int i=0;i<4;i++) {
@@ -386,7 +390,9 @@ HazeGamepadState haze_gamepad_update() {
         d.previous=value;
         if (used) { selected=d.id; out.activity=true; }
     }
+    bool screenshot_now=false;
     for (const auto& d:devices) if (d.id==selected) {
+        screenshot_now=read_source(d,screenshot_source)>0.5f;
         out.input=d.previous; out.family=family(d.pad); out.connected=true;
         out.menu_input=out.input; out.menu_input_valid=true;
         // Unbinding gameplay inputs must not strand the player in Settings.
@@ -418,6 +424,11 @@ HazeGamepadState haze_gamepad_update() {
             if (recovery || unbound(stick_sources[1])) out.menu_input.ly=y<-16384 ? 0 : y>16384 ? 255 : 128;
         }
     }
+    // Binding capture owns every press while it listens.
+    const bool capturing=capture_state.phase==HazeBindingCapturePhase::Release ||
+        capture_state.phase==HazeBindingCapturePhase::Listening;
+    out.screenshot=screenshot_now && !screenshot_held && !capturing;
+    screenshot_held=screenshot_now;
     update_capture();
     return out;
 }

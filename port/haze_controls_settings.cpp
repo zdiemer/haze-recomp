@@ -52,7 +52,10 @@ const std::vector<HazeControlSpec>& haze_control_specs() {
             "Throw grenade (L1)","Fire (R1)","Nectar / Play dead (L2)","Melee (R2)","Crouch (L3)","Zoom (R3)",
             "Start / Pause","Select","Menu up","Menu down","Menu left","Menu right"};
         for (int i=0;i<16;++i) list.push_back({"Bindings",actions[i],labels[i],kb[i],HazeControlKind::Key});
+        // PC action: saves a screenshot of the window (Pictures\Haze Recomp).
+        list.push_back({"Bindings","Screenshot","Screenshot","F12",HazeControlKind::Key});
         for (int i=0;i<16;++i) list.push_back({"ControllerBindings",actions[i],labels[i],pad[i],HazeControlKind::Button});
+        list.push_back({"ControllerBindings","Screenshot","Screenshot","None",HazeControlKind::Button});
         const char* axis_keys[]={"MoveX","MoveY","LookX","LookY"};
         const char* axes[]={"leftx","lefty","rightx","righty"};
         const char* axis_labels[]={"Move horizontally","Move vertically","Look horizontally","Look vertically"};

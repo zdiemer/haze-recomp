@@ -114,6 +114,7 @@ outputs are ignored by Git. The first launch installs about 4 GB of game data.
 | Menu confirm / back | Enter / Esc (Space / X also work) |
 | Open / close pause menu | Esc (in nested menus, goes back one page) |
 | Release or recapture mouse | F1 |
+| Screenshot | F12 |
 
 Menus also support the pointer: left click selects, right click goes back.
 Enter and Esc keep their menu actions regardless of gameplay bindings. Holding
@@ -127,6 +128,11 @@ has focus. Bindings, mouse sensitivity, controller
 options, and startup skipping live in [config/input.ini](config/input.ini)
 and reload while running. Action names above assume Haze's default controller
 layout; zoom and crouch can be changed from toggle to hold in the game's settings.
+
+**Screenshot** (F12 by default; unbound on controllers, rebindable in Control
+Setup) saves the window's current image, as shown, to `Pictures\Haze Recomp`
+as a PNG named by date and time. A short notice confirms the file name; it is
+not part of the image. Screenshots work during gameplay, menus and movies.
 
 **Settings > Control Setup** opens PC Controls for bindings, sensitivity,
 deadzones, vibration and prompt style. Select a binding to capture an input, review any

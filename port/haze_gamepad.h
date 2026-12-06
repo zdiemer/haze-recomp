@@ -12,6 +12,7 @@ struct HazeGamepadState {
     unsigned menu_recovery=0;
     bool menu_input_valid=false;
     bool menu_recovery_raw=false;
+    bool screenshot=false; // the Screenshot binding was pressed this update
 };
 
 // These functions belong to the window thread. Guest threads consume a copy.

@@ -78,6 +78,16 @@ scrolling.
 Prompts use the Kenney PNG for each key. Keys without one, such as numpad
 digits, get a generated keycap label instead of a blank prompt.
 
+Screenshot is a PC action rather than a game button: F12 by default on the
+keyboard and unbound on controllers (`misc1` is the Share/Capture button on
+controllers that have one). A press saves the presented window image, after
+aspect fitting and before the performance overlay and notices, to
+`Pictures\Haze Recomp` (`HAZE_SCREENSHOT_DIR` overrides the folder). The copy
+reaches the CPU through a fence a frame later and a worker thread encodes the
+PNG, so the render thread does not wait; at most two screenshots save at once,
+and a press while one is being captured waits for it. A two-line notice shows
+the result for four seconds.
+
 F1 controls mouse capture, F6 reloads graphics settings, and F7 cycles the
 performance overlay. These cannot be bound: capture explains the reservation,
 and an INI binding to them is logged and disabled.
