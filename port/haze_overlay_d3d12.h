@@ -91,7 +91,58 @@ static void haze_overlay_line(unsigned row,const char* line) {
     size_t length=strlen(line); if (length>40) length=40;
     memcpy(haze_overlay_text+row*40,line,length);
 }
+/* Two-line notices (screenshots), bottom centre for four seconds. Set from
+ * any thread; drawn with the overlay pipeline whatever the overlay mode. */
+static SRWLOCK haze_notice_lock=SRWLOCK_INIT;
+static char haze_notice_text[80];
+static ULONGLONG haze_notice_until;
+void haze_overlay_notice(const char* first,const char* second) {
+    AcquireSRWLockExclusive(&haze_notice_lock);
+    memset(haze_notice_text,' ',sizeof haze_notice_text);
+    for (unsigned line=0;line<2;++line) {
+        const char* text=line ? second : first;
+        for (unsigned i=0;text && text[i] && i<40;++i) {
+            const char c=text[i];
+            haze_notice_text[line*40+i]=(c>='a' && c<='z') ? (char)(c-'a'+'A') : c;
+        }
+    }
+    haze_notice_until=GetTickCount64()+4000;
+    ReleaseSRWLockExclusive(&haze_notice_lock);
+}
+static void haze_overlay_draw_notice(uint32_t backbuffer) {
+    if (!haze_overlay_pipeline || !g_ld_swap_w || !g_ld_swap_h) return;
+    struct { float area[4]; char text[240]; } constants={{0}};
+    AcquireSRWLockShared(&haze_notice_lock);
+    const int visible=GetTickCount64()<haze_notice_until;
+    if (visible) memcpy(constants.text,haze_notice_text,sizeof haze_notice_text);
+    ReleaseSRWLockShared(&haze_notice_lock);
+    if (!visible) return;
+    /* One font dot per 480 window lines (at least 2), shrunk to fit. */
+    float pixel=(float)(g_ld_swap_h/480u); if (pixel<2) pixel=2;
+    if (252*pixel>(float)g_ld_swap_w) pixel=(float)g_ld_swap_w/252.0f;
+    const float width=252*pixel, height=(2*9+12)*pixel;
+    const float x=((float)g_ld_swap_w-width)/2, y=(float)g_ld_swap_h*0.94f-height;
+    constants.area[0]=x; constants.area[1]=y>0 ? y : 0; constants.area[2]=pixel; constants.area[3]=2;
+    D3D12_RESOURCE_BARRIER barrier={0}; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource=g.backbuf[backbuffer]; barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT; barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;
+    g.list->lpVtbl->ResourceBarrier(g.list,1,&barrier);
+    const D3D12_CPU_DESCRIPTOR_HANDLE rtv=rtv_handle(backbuffer);
+    g.list->lpVtbl->OMSetRenderTargets(g.list,1,&rtv,FALSE,NULL);
+    const D3D12_VIEWPORT viewport={constants.area[0],constants.area[1],width,height,0,1};
+    const D3D12_RECT scissor={(LONG)constants.area[0],(LONG)constants.area[1],
+        (LONG)(constants.area[0]+width),(LONG)(constants.area[1]+height)};
+    g.list->lpVtbl->RSSetViewports(g.list,1,&viewport); g.list->lpVtbl->RSSetScissorRects(g.list,1,&scissor);
+    g.list->lpVtbl->SetGraphicsRootSignature(g.list,haze_overlay_root);
+    g.list->lpVtbl->SetPipelineState(g.list,haze_overlay_pipeline);
+    g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list,0,64,&constants,0);
+    g.list->lpVtbl->IASetPrimitiveTopology(g.list,D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    g.list->lpVtbl->DrawInstanced(g.list,3,1,0,0);
+    barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET; barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;
+    g.list->lpVtbl->ResourceBarrier(g.list,1,&barrier);
+}
 static void haze_overlay_draw(uint32_t backbuffer) {
+    haze_overlay_draw_notice(backbuffer);
     if (!haze_overlay_mode || !haze_overlay_pipeline) return;
     const int64_t now=g_ld_present_total ? haze_overlay_read_present(g_ld_present_total,NULL).ticks : 0;
     if (!haze_overlay_refresh || now-haze_overlay_refresh>=g_ld_qpc_frequency/4) {

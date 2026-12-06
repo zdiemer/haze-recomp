@@ -19,6 +19,7 @@
 #include "haze_menu_key.h"
 #include "haze_quit.h"
 #include "haze_quit_menu.h"
+#include "haze_screenshot.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -115,6 +116,8 @@ Binding bindings[] = {
     {"Left", "Left", CELL_PAD_CTRL_LEFT}, {"Right", "Right", CELL_PAD_CTRL_RIGHT},
 };
 int movement[4] = {'W','S','A','D'};
+// PC action, not a pad button: the first press of this key saves a screenshot.
+std::atomic<int> screenshot_key{VK_F12};
 int key_code(const char* name) {
     const int code=haze_key_code(name);
     if (code==VK_ESCAPE) fprintf(stderr,"[input] %s; its binding only acts on startup screens\n",haze_key_reserved(code));
@@ -168,6 +171,7 @@ void record_key(int vk, bool held, ULONGLONG) {
         next=held ? previous | KEY_HELD | ((previous & KEY_HELD) ? 0u : KEY_PENDING)
                   : previous & ~unsigned(KEY_HELD);
     } while (!message_keys[vk].compare_exchange_weak(previous,next));
+    if (held && !(previous & KEY_HELD) && vk==screenshot_key.load()) haze_screenshot_request();
     if (vk>VK_XBUTTON2) {
         std::lock_guard lock(menu_keys_mutex);
         if (held && !(previous & KEY_HELD)) menu_keys[vk].press(uint32_t(GetMessageTime()));
@@ -552,6 +556,11 @@ void load_keyboard_config() {
         GetPrivateProfileStringA("Bindings",movement_names[i],movement_defaults[i],value,sizeof(value),path);
         movement[i]=key_code(value);
     }
+    {
+        char value[32];
+        GetPrivateProfileStringA("Bindings","Screenshot","F12",value,sizeof(value),path);
+        screenshot_key=key_code(value);
+    }
     char value[32];
     GetPrivateProfileStringA("Mouse","Sensitivity","0.10",value,sizeof(value),path);
     char* end=nullptr;
@@ -657,6 +666,7 @@ void haze_input_update() {
             pointer_mode(false); capture(false);
         }
         sample_focused=focused;
+        if (focused && state.screenshot) haze_screenshot_request();
         // Overlay pages and other windows own input; the guest request resumes after.
         const unsigned motors=controller_enabled && GetForegroundWindow()==window.load() &&
             !haze_menu_active() && !haze_quit_menu_active() ? rumble_request.load() : 0;

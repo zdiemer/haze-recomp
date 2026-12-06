@@ -387,8 +387,11 @@ if(WIN32)
     string(REPLACE "    ld_flush(LD_FLUSH_PRESENT);\n    if (!g.ready) return;\n    {"
         "    haze_overlay_draw(bbi);\n    ld_flush(LD_FLUSH_PRESENT);\n    if (!g.ready) return;\n    {"
         HAZE_RSX_TEXT "${HAZE_RSX_TEXT}")
+    # Screenshots copy the presented backbuffer before the overlay and notices.
+    string(REPLACE "    haze_overlay_draw(bbi);" "    haze_screenshot_capture(bbi);\n    haze_overlay_draw(bbi);"
+        HAZE_RSX_TEXT "${HAZE_RSX_TEXT}")
     string(REPLACE "    rsx_postprocess_destroy(&g_ld_postprocess);"
-        "    haze_overlay_destroy();\n    rsx_postprocess_destroy(&g_ld_postprocess);"
+        "    haze_overlay_destroy();\n    haze_screenshot_destroy();\n    rsx_postprocess_destroy(&g_ld_postprocess);"
         HAZE_RSX_TEXT "${HAZE_RSX_TEXT}")
     string(REPLACE "ld_flush(LD_FLUSH_MOVIE_PRESENT);"
         "ld_flush(LD_FLUSH_MOVIE_PRESENT);\n    haze_movie_capture_backbuffer(bbi);"
@@ -870,7 +873,8 @@ if(WIN32)
     target_include_directories(HazeMoviePamfTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_options(HazeMoviePamfTest PRIVATE /UNDEBUG)
     add_subdirectory(launcher)
-    target_sources(${PROJECT_NAME} PRIVATE haze_gamepad.cpp haze_pad_guest.cpp haze_prompts.cpp haze_controls_settings.cpp haze_controls_menu.cpp)
+    target_sources(${PROJECT_NAME} PRIVATE haze_gamepad.cpp haze_pad_guest.cpp haze_prompts.cpp haze_controls_settings.cpp haze_controls_menu.cpp
+        haze_screenshot.cpp)
     target_sources(${PROJECT_NAME} PRIVATE haze_steam_vdf.cpp haze_steam_names.cpp haze_steam_win32.cpp haze_steam_art.cpp haze_steam_menu.cpp)
     target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3 windowscodecs ole32 comdlg32 advapi32)
     if(TARGET SDL3::SDL3-shared)
