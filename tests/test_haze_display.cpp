@@ -24,8 +24,12 @@ int main() {
         RECT auto_frame{}; GetWindowRect(hwnd,&auto_frame);
         MONITORINFO auto_monitor{sizeof(auto_monitor)};
         assert(GetMonitorInfoA(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONULL),&auto_monitor));
-        assert(detected.render_width==(std::min)(8192u,static_cast<unsigned>(auto_monitor.rcMonitor.right-auto_monitor.rcMonitor.left)));
-        assert(detected.render_height==(std::min)(8192u,static_cast<unsigned>(auto_monitor.rcMonitor.bottom-auto_monitor.rcMonitor.top)));
+        // Automatic rendering: the largest 16:9 size within the desktop.
+        const unsigned desktop_width=(std::min)(8192u,static_cast<unsigned>(auto_monitor.rcMonitor.right-auto_monitor.rcMonitor.left));
+        const unsigned desktop_height=(std::min)(8192u,static_cast<unsigned>(auto_monitor.rcMonitor.bottom-auto_monitor.rcMonitor.top));
+        const unsigned fitted_width=(std::min)(desktop_width,(desktop_height*16+4)/9);
+        assert(detected.render_width==fitted_width && detected.render_height==(fitted_width*9+8)/16);
+        assert(detected.render_width<=desktop_width && detected.render_height<=desktop_height);
         GetClientRect(hwnd,&client);
         assert(client.right==detected.window_width && client.bottom==detected.window_height);
         assert(auto_frame.left>=auto_monitor.rcWork.left && auto_frame.top>=auto_monitor.rcWork.top);
