@@ -8,6 +8,9 @@ bool haze_display_detect(const char* monitor, haze_display_defaults& defaults);
 // Call on the window-owning thread before creation, then before renderer init.
 void haze_display_prepare();
 bool haze_display_apply(void* window);
+// The saved monitor number that was missing at startup (the primary monitor
+// was used instead), or 0.
+unsigned haze_display_missing_monitor();
 #include <string>
 // Explicit window geometry, independent of startup environment. Fullscreen
 // ownership is managed separately by the renderer's DXGI transaction.

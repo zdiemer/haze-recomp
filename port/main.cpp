@@ -396,6 +396,10 @@ static DWORD WINAPI frame_clock(LPVOID)
             rsx_null_backend_suppress_present(1);
             haze_input_attach(rsx_null_backend_get_hwnd());
             fprintf(stderr, "[rsx] native live D3D12 renderer selected\n");
+            if (const unsigned missing = haze_display_missing_monitor()) {
+                const std::string title = "MONITOR " + std::to_string(missing) + " NOT FOUND";
+                haze_overlay_notice(title.c_str(), "USING THE PRIMARY MONITOR");
+            }
             if (const int gpu_fallback = rsx_live_draw_gpu_fallback()) {
                 // The notice font has capitals, digits, space and . : / - ( ).
                 std::string using_gpu = "USING ";

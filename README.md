@@ -205,7 +205,8 @@ Alternatively, edit [config/graphics.ini](config/graphics.ini), then press **F6*
 filtering, FXAA, sharpening, exposure, VSync, variable-refresh, frame-limit, aspect-ratio, character-detail and performance-overlay changes live.
 Editing alone does not apply changes; the window title reports the reload result.
 Display mode, monitor, window size, render resolution, render scale and shadow
-resolution changes made in the file require restarting.
+resolution changes made in the file require restarting. If the saved monitor
+isn't connected, the game starts on the primary monitor and says so.
 
 The Video page offers **Performance overlay** (Off / Compact / Expanded) and
 **Overlay position** (four corners). **F7** cycles modes during gameplay or menus
