@@ -13,8 +13,8 @@ result = patch(source, root / "port")
 for name, return_type in (("process_file_op", "s32"), ("write_param_sfo", "void"), ("savedata_execute", "s32")):
     assert result.count(f"static {return_type} {name}_original(") == 1
     assert result.count(f"{name}_original(") == 1  # no SDK caller bypasses the hooks
-assert "s32 exc = process_file_op(save_path, &fileSet);" in result
-assert "write_param_sfo(save_path, &params);" in result
+assert "s32 exc = process_file_op(io_path, &fileSet);" in result
+assert "write_param_sfo(io_path, &params);" in result
 assert '#include "../../' not in result
 assert result.rstrip().endswith('haze_savedata_hooks.h"')
 with tempfile.TemporaryDirectory() as directory:
