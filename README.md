@@ -173,7 +173,11 @@ resolution, render scale and shadow resolution require restarting.
 and scales the image to the window, for example 75% of an automatic 2560x1440 is
 1920x1080. Lower values reduce GPU work at the cost of a softer image; values
 above 100% supersample for smoother edges. They don't reduce the game's CPU
-work, so they help most when the GPU is the limit.
+work, so they help most when the GPU is the limit. FXAA, sharpening and exposure
+apply at the scaled size, before the image is resized to the window, so
+sharpening also offsets some of the softness of values below 100%.
+Screenshots are taken after resizing, so they match the window whatever the
+render scale.
 
 Sound follows the Windows default output device. Changing the default,
 unplugging a headset or resuming from sleep moves it to the current default
