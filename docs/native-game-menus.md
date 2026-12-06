@@ -43,6 +43,18 @@ page. The native font size and middle alignment have enough row height for Q/p/y
 descenders. Slider steps map to provider units, and On/Off uses the game's
 localized strings and native artwork.
 
+## Disabled default rows
+
+A guest page highlights its `k_defaultHighlight` row when it opens, before its
+load callbacks run. Campaign's Continue row (`fefl_KS_text53`) is then disabled
+(widget flags `+0x30` lose `k_enabled`, bit 1) when the profile has no
+checkpoint. The game draws disabled text at half alpha (`00300D88`), but the
+highlight bar hides that, and Select does nothing on the row. For the first
+frames of each page, `haze_native_menu_tick` moves such an opening highlight to
+the next enabled row below through the game's own highlight call (`002EF780`).
+The disabled row stays reachable, so its "cannot continue" hint can still be
+read. Rows with a checkpoint keep their original default highlight.
+
 ## Supported guest boundaries
 
 | Native page | Provider |
