@@ -100,6 +100,14 @@ The executable is `build/haze/HazeRecomp.exe`. Saves live in
 in `local/cache/rsx-shaders`. Game assets, generated translations, and build
 outputs are ignored by Git. The first launch installs about 4 GB of game data.
 
+Each save is written to a copy and swapped in only once all of its files are
+written, so a crash or power loss mid-save leaves the previous save intact.
+The save before the latest one is kept next to it with `.bak` added to the
+folder name (for example `BLUS30094PROFILEE0080007000.bak`). An interrupted
+save is completed or rolled back at the next launch, and a missing or damaged
+save is restored from `.bak` automatically. To go back one save by hand, close
+the game, rename the current folder away and remove `.bak` from the backup.
+
 ## Controls and settings
 
 | Action | Default input |

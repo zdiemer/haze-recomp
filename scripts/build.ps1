@@ -655,6 +655,11 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Save persistence test compilation failed.' }
     & $saveTest
     if ($LASTEXITCODE -ne 0) { throw 'Save persistence and missing-load result test failed.' }
+    $saveTransactionTest = Join-Path $root 'local/test_savedata_transaction.exe'
+    & $clang /nologo /W0 /O1 /Gy /Gw "/I$sdk/include" "/Fe$saveTransactionTest" "/Fo$root/local/test_savedata_transaction.obj" "$sdk/libs/system/tests/test_savedata_transaction.c" /link /OPT:REF
+    if ($LASTEXITCODE -ne 0) { throw 'Save transaction test compilation failed.' }
+    & $saveTransactionTest | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Whole-save transaction and recovery test failed.' }
     $sailTest = Join-Path $root 'local/test_sail_lifecycle.exe'
     & $clang /nologo /W0 /O1 "/I$sdk/include" "/Fe$sailTest" "/Fo$root/local/test_sail_lifecycle.obj" "$sdk/libs/codec/tests/test_sail_lifecycle.c"
     if ($LASTEXITCODE -ne 0) { throw 'SAIL lifecycle test compilation failed.' }

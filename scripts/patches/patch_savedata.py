@@ -2,7 +2,10 @@
 import hashlib
 from pathlib import Path
 
-AUDITED_SHA256 = "81998318af0b82a09074e97de287fd0e6e60bdb243f7600073b198fe554feb1f"
+# Audited with whole-save transactions (SDK haze e84bdc53): a session stages its
+# writes in DIR.new and publishes only if one reached it, so the Audio
+# transaction's redirected writes leave the save and its backup alone.
+AUDITED_SHA256 = "e0141efa2332d4e4d91fa655cf864c48620126527f79e88e9f09cfed30b051c8"
 
 
 def patch(source: Path, port: Path) -> str:
