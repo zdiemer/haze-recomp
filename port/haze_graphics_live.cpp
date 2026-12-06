@@ -130,6 +130,7 @@ bool apply_values(const haze_video::Values& configured,bool persist,bool display
     live.sharpening=float(std::strtod(target.at("sharpening").c_str(),nullptr));
     live.exposure=float(std::strtod(target.at("exposure").c_str(),nullptr));
     live.vsync=target.at("vsync")=="on" ? 1 : target.at("vsync")=="off" ? 0 : -1;
+    live.tearing=target.at("tearing")=="on" ? 1 : target.at("tearing")=="off" ? 0 : -1;
     live.overlay=target.at("performance_overlay")=="expanded" ? 2 : target.at("performance_overlay")=="compact" ? 1 : 0;
     live.aspect_stretch=target.at("aspect_ratio")=="stretch" ? 1 : 0;
     const auto& position=target.at("overlay_position");

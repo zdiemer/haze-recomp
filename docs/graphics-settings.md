@@ -1,8 +1,9 @@
-# Graphics settings: GPU and memory
+# Graphics settings: GPU, presentation and memory
 
 The player-facing settings are described in the README and in
 [config/graphics.ini](../config/graphics.ini). This page records how the
-port chooses a GPU and an automatic render resolution, and how to check them.
+port chooses a GPU, presents frames and picks an automatic render resolution,
+and how to check them.
 
 ## Render GPU (`gpu`, `RSX_GPU`)
 
@@ -29,6 +30,30 @@ Rendering on a GPU that doesn't drive the game's monitor works, but Windows
 copies each frame to the GPU that does, which costs some latency and
 bandwidth. On a desktop with an RTX 5080 and a Radeon iGPU, the deck scene
 ran at about 106 fps on the RTX and 18 fps on the iGPU.
+
+## Variable refresh (`tearing`, `RSX_TEARING`)
+
+Flip-model presents at sync interval 0 normally wait for Windows'
+composition in windowed and borderless modes. When Windows supports tearing
+(`DXGI_FEATURE_PRESENT_ALLOW_TEARING`), the swap chain is created with
+`DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING`, every buffer resize repeats that flag,
+and each present decides whether to pass `DXGI_PRESENT_ALLOW_TEARING`:
+
+| `tearing` | Presents with tearing when |
+|---|---|
+| `auto` (default) | VSync is `off` |
+| `on` | the sync interval is 0: VSync `off`, or `auto` with a frame limit |
+| `off` | never |
+
+VSync `on` (sync interval 1) and exclusive fullscreen never use the flag.
+The default (`auto` with automatic VSync and the 30 FPS cap) therefore
+presents as before. The setting applies live. The boot log shows
+`[display] tearing supported, policy auto` and a line each time
+presentation switches between `with tearing` and `without tearing`.
+
+Checked on 2026-12-06 with the D3D12 debug layer for each row above plus
+VSync `on`: no validation errors or failed presents. Exclusive fullscreen and
+the on-screen result on a variable-refresh display were not checked.
 
 ## Automatic render resolution and GPU memory
 
