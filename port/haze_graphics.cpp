@@ -8,6 +8,8 @@
 #include <fstream>
 #include <map>
 
+extern "C" int rsx_live_draw_probe_gpu(unsigned long long* budget,char* label,size_t cap);
+
 namespace {
 using haze_video::automatic_size;
 using haze_video::fallback;
@@ -43,6 +45,7 @@ bool haze_graphics_initialize() {
         effective[option.key]=current && *current ? current :
             found!=values.end() ? found->second.c_str() : fallback(option);
     }
+    const bool automatic_render=effective["render_resolution"]=="auto";
     if(effective["render_resolution"]=="auto" || effective["window_size"]=="auto") {
         haze_display_defaults detected{};
         if(!haze_display_detect(effective["monitor"].c_str(),detected)) return false;
@@ -51,6 +54,33 @@ bool haze_graphics_initialize() {
             effective["render_resolution"]=dimensions(detected.render_width,detected.render_height);
         if(effective["window_size"]=="auto")
             effective["window_size"]=dimensions(detected.window_width,detected.window_height);
+    }
+    // GPU memory: an automatic render resolution steps down to fit the
+    // chosen GPU's budget; an explicit one is only reported.
+    if (haze_video::render_scale_percent(effective["render_scale"].c_str())) {
+        rsx_render_resolution r;
+        unsigned long long budget=0; char gpu[160]={};
+        const unsigned scale=haze_video::render_scale_percent(effective["render_scale"].c_str());
+        if (rsx_render_resolution_parse(&r,1280,720,effective["render_resolution"].c_str())==0) {
+            const unsigned budget_mb=rsx_live_draw_probe_gpu(&budget,gpu,sizeof gpu) ? unsigned(budget>>20) : 0;
+            const auto fit=haze_video::memory_fit(r.host_w,r.host_h,scale,effective["shadow_resolution"],
+                budget_mb ? budget_mb : 1);
+            if (!budget_mb) {
+                if (automatic_render) std::fprintf(stderr,"[graphics] GPU memory budget unavailable; automatic render resolution %ux%u not checked\n",r.host_w,r.host_h);
+            } else if (automatic_render) {
+                if (fit.reduced) {
+                    std::fprintf(stderr,"[graphics] automatic render resolution %ux%u reduced to %ux%u (estimated %u MB) for the %u MB GPU memory budget on %s\n",
+                        r.host_w,r.host_h,fit.width,fit.height,fit.estimate_mb,budget_mb,gpu);
+                    effective["render_resolution"]=std::to_string(fit.width)+"x"+std::to_string(fit.height);
+                } else std::fprintf(stderr,"[graphics] automatic render resolution %ux%u (estimated %u MB) fits the %u MB GPU memory budget on %s\n",
+                        r.host_w,r.host_h,fit.estimate_mb,budget_mb,gpu);
+                if (!fit.fits) std::fprintf(stderr,"[graphics] even %ux%u is estimated above four fifths of the budget; lower render scale or shadow resolution if the frame rate drops\n",
+                        fit.width,fit.height);
+            } else if (!fit.requested_fits) {
+                std::fprintf(stderr,"[graphics] render_resolution %s at %u%% is estimated to use %u MB, above four fifths of the %u MB GPU memory budget on %s; lower render resolution, render scale or shadow resolution if the frame rate drops\n",
+                    effective["render_resolution"].c_str(),scale,fit.requested_mb,budget_mb,gpu);
+            }
+        }
     }
     {
         std::string scaled;

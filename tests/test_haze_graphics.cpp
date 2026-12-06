@@ -17,6 +17,51 @@ static HWND preview_focus() { return test_focus; }
 #include "../port/haze_graphics_live.cpp"
 #undef GetTickCount64
 #undef GetForegroundWindow
+// The renderer's pre-init GPU probe: a 16 GB card unless a test changes it.
+static unsigned long long probe_budget_mb=16000;
+static unsigned probe_calls;
+extern "C" int rsx_live_draw_probe_gpu(unsigned long long* budget,char* label,size_t cap) {
+    ++probe_calls; *budget=probe_budget_mb<<20;
+    if (label && cap) std::snprintf(label,cap,"Test GPU");
+    return probe_budget_mb!=0;
+}
+static void test_memory_policy() {
+    using haze_video::memory_fit; using haze_video::estimated_gpu_mb; using haze_video::shadow_size;
+    // The measured deck points stay within the rounded-up estimate.
+    assert(estimated_gpu_mb(1280,720,2048)>=1299 && estimated_gpu_mb(2560,1440,2048)>=1595);
+    assert(estimated_gpu_mb(3840,2160,2048)>=2126 && estimated_gpu_mb(5120,2880,2048)>=2889);
+    assert(estimated_gpu_mb(2560,1440,8192)>=2371 && estimated_gpu_mb(2560,1440,8192)<2371*1.1);
+    assert(shadow_size("native",1440)==2048 && shadow_size("follow",1440)==4096 && shadow_size("1024",2160)==1024);
+    // A large card keeps the desktop size.
+    auto fit=memory_fit(3840,2160,100,"native",15209);
+    assert(fit.width==3840 && fit.height==2160 && !fit.reduced && fit.fits);
+    // A 2 GB card on a 4K desktop steps down to the largest size within 80%.
+    fit=memory_fit(3840,2160,100,"native",1800);
+    assert(fit.reduced && fit.fits && fit.width==1600 && fit.height==900 && fit.estimate_mb<=1440);
+    fit=memory_fit(3840,2160,100,"native",2400);
+    assert(fit.reduced && fit.fits && fit.width==2560 && fit.height==1440 && fit.estimate_mb<=1920);
+    // An 8K desktop on a 4 GB card.
+    fit=memory_fit(7680,4320,100,"native",3500);
+    assert(fit.reduced && fit.fits && fit.width==3840 && fit.height==2160);
+    // Render scale and shadow size count: 200% of 1440p is 5120x2880.
+    fit=memory_fit(2560,1440,200,"native",3500);
+    assert(fit.reduced && fit.fits && fit.height==1080 && fit.estimate_mb<=2800);
+    fit=memory_fit(2560,1440,100,"8192",3000);
+    assert(fit.reduced && fit.fits && fit.height==1080);
+    // Nothing fits: the floor is 1280x720, reported as not fitting.
+    fit=memory_fit(2560,1440,100,"native",1000);
+    assert(fit.reduced && !fit.fits && fit.width==1280 && fit.height==720);
+    fit=memory_fit(1280,720,100,"native",1000);
+    assert(!fit.reduced && !fit.fits && fit.height==720);
+    // Odd desktop shapes keep the 16:9 standard sizes below them.
+    // An explicit choice is judged at its own size, before any reduction.
+    fit=memory_fit(3840,2160,100,"native",2000);
+    assert(!fit.requested_fits && fit.requested_mb==haze_video::estimated_gpu_mb(3840,2160,2048) && fit.fits);
+    assert(memory_fit(2560,1440,100,"native",2400).requested_fits);
+    fit=memory_fit(3440,1440,100,"native",1800);
+    assert(fit.reduced && fit.fits && fit.width==1600 && fit.height==900);
+    puts("GPU memory estimate and automatic fallback sizes passed");
+}
 static bool display_active,display_begin_fail,display_restore_fail,display_partial_fail;
 static unsigned display_keeps,display_reverts;
 bool haze_display_pending() { return display_active; }
@@ -97,7 +142,30 @@ int main() {
         for (const auto& o:haze_video::options())
             if(!automatic_size(o)) assert(!std::strcmp(std::getenv(o.environment),!std::strcmp(o.key,"monitor") ? monitor : fallback(o)));
     };
+    test_memory_policy();
     clear_options(); config("[graphics]\n"); assert(haze_graphics_initialize()); check_defaults();
+    {
+        // Automatic render resolution follows the budget; explicit ones don't.
+        const unsigned calls=probe_calls;
+        auto expected=[&](unsigned scale,unsigned budget) {
+            const auto f=haze_video::memory_fit(detected.render_width,detected.render_height,scale,"native",budget);
+            return dimensions((f.width*scale+50)/100,(f.height*scale+50)/100);
+        };
+        probe_budget_mb=1000; clear_options(); config("[graphics]\n"); assert(haze_graphics_initialize());
+        assert(probe_calls==calls+1 && std::getenv("RSX_RENDER_RESOLUTION")==expected(100,1000));
+        assert(detected.render_height<=720 || !std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"1280x720"));
+        clear_options(); config("[graphics]\nrender_resolution=2560x1440\n"); assert(haze_graphics_initialize());
+        assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"2560x1440"));
+        clear_options(); config("[graphics]\nrender_resolution=2560x1440\nrender_scale=50\n"); assert(haze_graphics_initialize());
+        assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"1280x720"));
+        // Fallback sizes are chosen before render scale applies.
+        clear_options(); config("[graphics]\nrender_scale=50\n"); assert(haze_graphics_initialize());
+        assert(std::getenv("RSX_RENDER_RESOLUTION")==expected(50,1000));
+        // An unavailable budget leaves the automatic size alone.
+        probe_budget_mb=0; clear_options(); config("[graphics]\n"); assert(haze_graphics_initialize()); check_defaults();
+        probe_budget_mb=16000;
+        puts("Automatic render resolution memory fallback and explicit-choice preservation passed");
+    }
     clear_options(); config("[graphics]\nrender_resolution=auto\nwindow_size=auto\nmonitor=1\n");
     assert(haze_display_detect("1",detected)); assert(haze_graphics_initialize()); check_defaults("1");
     // Automatic rendering is the largest 16:9 size within the desktop.

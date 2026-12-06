@@ -247,6 +247,7 @@ int rsx_live_draw_init(void*, uint32_t, uint32_t,
     const uint8_t* (*)(void*, uint32_t, uint32_t, uint32_t), void*);
 void rsx_live_draw_present(uint32_t);
 int rsx_live_draw_gpu_fallback(void);
+int rsx_live_draw_gpu_memory(unsigned long long*, unsigned long long*, unsigned long long*);
 const char* rsx_live_draw_gpu_selected(void);
 void haze_overlay_notice(const char*, const char*);
 void rsx_live_draw_dump_present_samples(void);
@@ -300,6 +301,11 @@ static void present_frame(void)
         // Guest black movie surfaces must not overwrite the decoded image.
         if (haze_movie_present_tick()) haze_movie_render_guest_flip();
         else rsx_live_draw_present(cellGcmGetCurrentDisplayBufferId());
+        static bool told_gpu_memory;
+        if (!told_gpu_memory && rsx_live_draw_gpu_memory(nullptr, nullptr, nullptr)) {
+            told_gpu_memory = true;
+            haze_overlay_notice("GPU MEMORY BUDGET EXCEEDED", "LOWER RENDER RESOLUTION OR SCALE");
+        }
         return;
     }
 #endif

@@ -221,7 +221,15 @@ instead (`aspect_ratio = stretch`, or `RSX_ASPECT_RATIO=stretch` for one run).
 Movies follow the same setting, and menu mouse input maps to the image area.
 
 Defaults are borderless with a 30 FPS cap, rendering at the largest 16:9 size
-that fits the monitor's desktop resolution.
+that fits the monitor's desktop resolution. On a GPU with little memory for
+that size, automatic render resolution steps down (to 2160p, 1800p, 1440p,
+1080p, 900p, then 720p) until Haze's estimated use, including render scale
+and shadow size, is within four fifths of the GPU's memory budget; the boot
+log says what it chose and why. An explicit render resolution is never
+changed, only reported if it looks too large. Budgets change with other
+programs' use, and fitting in memory doesn't promise a frame rate. If use
+exceeds the budget while playing, a notice suggests lowering render
+resolution or render scale.
 Override resolution for one run with
 `.\scripts\play.ps1 -RenderResolution 1920x1080`.
 
