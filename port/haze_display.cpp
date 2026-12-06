@@ -62,8 +62,13 @@ bool haze_display_detect(const char* choice, haze_display_defaults& defaults) {
     const bool found=select_monitor(choice,monitors,selected);
     if(found) {
         const auto& monitor=monitors[selected];
-        defaults.render_width=static_cast<unsigned>((std::min)(8192L,monitor.rcMonitor.right-monitor.rcMonitor.left));
-        defaults.render_height=static_cast<unsigned>((std::min)(8192L,monitor.rcMonitor.bottom-monitor.rcMonitor.top));
+        // Render at the largest 16:9 size within the desktop: the game's image
+        // is 16:9, and presentation fits (or stretches) it to the window.
+        const LONG desktop_width=(std::min)(8192L,monitor.rcMonitor.right-monitor.rcMonitor.left);
+        const LONG desktop_height=(std::min)(8192L,monitor.rcMonitor.bottom-monitor.rcMonitor.top);
+        const LONG fitted_width=(std::min)(desktop_width,(desktop_height*16+4)/9);
+        defaults.render_width=static_cast<unsigned>((std::max)(1L,fitted_width));
+        defaults.render_height=static_cast<unsigned>((std::max)(1L,(fitted_width*9+8)/16));
         // A hidden per-monitor-aware window provides the selected display's
         // effective DPI even when the process itself has no DPI manifest.
         using GetDpi=UINT (WINAPI*)(HWND);

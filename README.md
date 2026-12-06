@@ -155,7 +155,7 @@ edits. Display changes offer a 15-second **Keep/Revert** confirmation. Render
 resolution and shadow resolution require restarting.
 
 Alternatively, edit [config/graphics.ini](config/graphics.ini), then press **F6** to apply
-filtering, FXAA, sharpening, exposure, VSync, frame-limit, character-detail and performance-overlay changes live.
+filtering, FXAA, sharpening, exposure, VSync, frame-limit, aspect-ratio, character-detail and performance-overlay changes live.
 Editing alone does not apply changes; the window title reports the reload result.
 Display mode, monitor, window size, render resolution, and shadow resolution
 changes made in the file require restarting.
@@ -176,7 +176,14 @@ game's distance-based character detail (`character_detail = original`, or
 `HAZE_CHARACTER_DETAIL=original` for one run). Props and level geometry keep
 their original detail levels. See [character detail](docs/character-detail.md).
 
-Defaults are borderless at the monitor's desktop resolution with a 30 FPS cap.
+**Aspect ratio** defaults to **Keep 16:9**: the game's 16:9 image keeps its
+proportions in any window shape, with black bars on ultrawide, 16:10, portrait
+or resized windows (`aspect_ratio = fit`). **Stretch to fill** fills the window
+instead (`aspect_ratio = stretch`, or `RSX_ASPECT_RATIO=stretch` for one run).
+Movies follow the same setting, and menu mouse input maps to the image area.
+
+Defaults are borderless with a 30 FPS cap, rendering at the largest 16:9 size
+that fits the monitor's desktop resolution.
 Override resolution for one run with
 `.\scripts\play.ps1 -RenderResolution 1920x1080`.
 

@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -99,6 +100,10 @@ int main() {
     clear_options(); config("[graphics]\n"); assert(haze_graphics_initialize()); check_defaults();
     clear_options(); config("[graphics]\nrender_resolution=auto\nwindow_size=auto\nmonitor=1\n");
     assert(haze_display_detect("1",detected)); assert(haze_graphics_initialize()); check_defaults("1");
+    // Automatic rendering is the largest 16:9 size within the desktop.
+    assert(detected.render_width && detected.render_height);
+    assert(uint64_t(detected.render_width)*9 <= uint64_t(detected.render_height)*16+16 &&
+           uint64_t(detected.render_height)*16 <= uint64_t(detected.render_width)*9+9);
     clear_options(); config("[graphics]\nrender_resolution=auto\nwindow_size=auto\n");
     _putenv_s("RSX_RENDER_RESOLUTION","1920x1080"); _putenv_s("RSX_WINDOW_SIZE","960x540");
     assert(haze_graphics_initialize());

@@ -123,3 +123,23 @@ static void rsx_postprocess_destroy(rsx_postprocess* p) {
     if (p->output) ++released; p->output=NULL;
 }
 static void ld_flush(int reason) { (void)reason; ++fences; if (flush_failure) g.ready=0; }
+/* Scanout buffers: the renderer's resize helper, with the same release,
+ * resize and view sequence the display transaction test counts. */
+static unsigned g_ld_swap_w,g_ld_swap_h;
+static HRESULT ld_resize_swap_buffers(void) {
+    for (unsigned i=0;i<LD_SWAP_BUFFERS;++i) {
+        if (g.backbuf[i]) g.backbuf[i]->lpVtbl->Release(g.backbuf[i]);
+        g.backbuf[i]=NULL;
+    }
+    HRESULT result=g.swap->lpVtbl->ResizeBuffers(g.swap,LD_SWAP_BUFFERS,1280,720,DXGI_FORMAT_R8G8B8A8_UNORM,0);
+    if (FAILED(result)) return result;
+    for (unsigned i=0;i<LD_SWAP_BUFFERS;++i) {
+        result=g.swap->lpVtbl->GetBuffer(g.swap,i,&IID_ID3D12Resource,(void**)&g.backbuf[i]);
+        if (FAILED(result)) return result;
+        g.dev->lpVtbl->CreateRenderTargetView(g.dev,g.backbuf[i],NULL,rtv_handle(i));
+    }
+    g_ld_swap_w=1280; g_ld_swap_h=720;
+    return S_OK;
+}
+static int aspect_stretch=-1;
+static void rsx_live_draw_set_aspect_stretch(int stretch) { aspect_stretch=stretch; }

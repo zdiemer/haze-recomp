@@ -28,6 +28,8 @@
 #include <atomic>
 #include <mutex>
 
+extern "C" void rsx_live_draw_content_rect(uint32_t out_w,uint32_t out_h,uint32_t rect[4]);
+
 namespace {
 std::atomic<HWND> window;
 WNDPROC original_proc;
@@ -77,22 +79,27 @@ void pointer_mode(bool active) {
         menu_right_held=false;
     }
 }
-void pointer_position(HWND hwnd) {
-    POINT point; RECT client;
-    if (!GetCursorPos(&point) || !ScreenToClient(hwnd,&point) ||
-        !GetClientRect(hwnd,&client) || client.right<=0 || client.bottom<=0) return;
-    std::lock_guard lock(pointer_mutex);
-    menu_pointer.x=float(point.x)/client.right;
-    menu_pointer.y=float(point.y)/client.bottom;
-}
-void pointer_event_position(HWND hwnd,LPARAM position) {
+// A client-area point as a fraction of the game image, which the presenter may
+// letterbox inside the window. Points over the bars clamp to the image edge.
+void pointer_store(HWND hwnd,LONG x,LONG y) {
     RECT client;
     if (!GetClientRect(hwnd,&client) || client.right<=0 || client.bottom<=0) return;
+    uint32_t area[4];
+    rsx_live_draw_content_rect(uint32_t(client.right),uint32_t(client.bottom),area);
+    if (!area[2] || !area[3]) return;
     std::lock_guard lock(pointer_mutex);
+    menu_pointer.x=std::clamp((float(x)-float(area[0]))/float(area[2]),0.0f,1.0f);
+    menu_pointer.y=std::clamp((float(y)-float(area[1]))/float(area[3]),0.0f,1.0f);
+}
+void pointer_position(HWND hwnd) {
+    POINT point;
+    if (!GetCursorPos(&point) || !ScreenToClient(hwnd,&point)) return;
+    pointer_store(hwnd,point.x,point.y);
+}
+void pointer_event_position(HWND hwnd,LPARAM position) {
     // Button coordinates belong to the queued event. GetCursorPos may already
     // be at the end of a drag when the window thread handles its press.
-    menu_pointer.x=float(static_cast<short>(LOWORD(position)))/client.right;
-    menu_pointer.y=float(static_cast<short>(HIWORD(position)))/client.bottom;
+    pointer_store(hwnd,static_cast<short>(LOWORD(position)),static_cast<short>(HIWORD(position)));
 }
 struct Binding { const char* name; const char* fallback; u16 button; int vk=0; };
 Binding bindings[] = {

@@ -7,6 +7,7 @@ typedef struct {
     float mip_bias, sharpening, exposure;
     int vsync; /* -1 auto, 0 off, 1 on */
     unsigned overlay, overlay_position; /* 0 off / 1 compact / 2 expanded; TL, TR, BL, BR */
+    unsigned aspect_stretch; /* 0 keeps 16:9 inside the window, 1 stretches */
 } haze_video_live;
 /* Render/window thread only. Prepare leaves all effective values unchanged.
  * Finish immediately, without another renderer call, after persistence succeeds

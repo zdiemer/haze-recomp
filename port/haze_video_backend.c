@@ -140,8 +140,8 @@ static void haze_movie_capture_backbuffer(uint32_t backbuffer) {
     const char* directory=getenv("HAZE_MOVIE_CAPTURE");
     if(directory && *directory && haze_movie_frames==60) {
         surface_t surface={0};
-        surface.tex=g.backbuf[backbuffer]; surface.w=g_ld_resolution.host_w;
-        surface.h=g_ld_resolution.host_h; surface.fmt=DXGI_FORMAT_R8G8B8A8_UNORM;
+        surface.tex=g.backbuf[backbuffer]; surface.w=g_ld_swap_w;
+        surface.h=g_ld_swap_h; surface.fmt=DXGI_FORMAT_R8G8B8A8_UNORM;
         D3D12_RESOURCE_BARRIER barrier={0}; barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         barrier.Transition.pResource=surface.tex;
         barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
@@ -171,6 +171,7 @@ int haze_video_prepare(const haze_video_live* s, char* error, unsigned capacity)
     if (!s || s->aa>1 || (s->anisotropy!=1 && s->anisotropy!=2 &&
         s->anisotropy!=4 && s->anisotropy!=8 && s->anisotropy!=16) ||
         s->frame_limit>240 || s->vsync < -1 || s->vsync>1 || s->overlay>2 || s->overlay_position>3 ||
+        s->aspect_stretch>1 ||
         !isfinite(s->mip_bias) || s->mip_bias < -2 || s->mip_bias>2 ||
         !isfinite(s->sharpening) || s->sharpening<0 || s->sharpening>1 ||
         !isfinite(s->exposure) || s->exposure < -2 || s->exposure>2)
@@ -215,6 +216,7 @@ void haze_video_finish(int commit) {
         g_ld_mip_bias=s->mip_bias; g_ld_sharpening=s->sharpening;
         g_ld_exposure=s->exposure; g_ld_vsync=s->vsync;
         haze_overlay_set(s->overlay,s->overlay_position);
+        rsx_live_draw_set_aspect_stretch((int)s->aspect_stretch);
         if (haze_pending.created.output) {
             g_ld_postprocess=haze_pending.created;
             memset(&haze_pending.created,0,sizeof haze_pending.created);
@@ -272,20 +274,8 @@ int haze_video_display_get(int* requested,int* active,char* error,unsigned capac
     *requested=g_ld_fullscreen_requested; *active=fullscreen!=FALSE; return 1;
 }
 static HRESULT haze_display_buffers(void) {
-    HRESULT result;
-    for (u32 i=0;i<LD_SWAP_BUFFERS;++i) {
-        if (g.backbuf[i]) g.backbuf[i]->lpVtbl->Release(g.backbuf[i]);
-        g.backbuf[i]=NULL;
-    }
-    result=g.swap->lpVtbl->ResizeBuffers(g.swap,LD_SWAP_BUFFERS,
-        g_ld_resolution.host_w,g_ld_resolution.host_h,DXGI_FORMAT_R8G8B8A8_UNORM,0);
-    if (FAILED(result)) return result;
-    for (u32 i=0;i<LD_SWAP_BUFFERS;++i) {
-        result=g.swap->lpVtbl->GetBuffer(g.swap,i,&IID_ID3D12Resource,(void**)&g.backbuf[i]);
-        if (FAILED(result)) return result;
-        g.dev->lpVtbl->CreateRenderTargetView(g.dev,g.backbuf[i],NULL,rtv_handle(i));
-    }
-    return S_OK;
+    /* Scanout buffers follow the window's client area; see ld_resize_swap_buffers. */
+    return ld_resize_swap_buffers();
 }
 int haze_video_display_set(int requested,int active,char* error,unsigned capacity) {
     int previous_requested,previous_active;

@@ -15,6 +15,8 @@ int main() {
     assert(!haze_video_prepare(&bad_overlay,error,sizeof error));
     bad_overlay=high; bad_overlay.overlay_position=4;
     assert(!haze_video_prepare(&bad_overlay,error,sizeof error));
+    bad_overlay=high; bad_overlay.aspect_stretch=2;
+    assert(!haze_video_prepare(&bad_overlay,error,sizeof error));
     haze_overlay_pipeline=false;
     assert(!haze_video_prepare(&high,error,sizeof error));
     haze_overlay_pipeline=true;
@@ -30,6 +32,7 @@ int main() {
     assert(released==1 && g.n_samplers==3 && g_ld_anisotropy==1);
     assert(haze_video_prepare(&high,error,sizeof error)); haze_video_finish(1);
     assert(overlay_mode==2 && overlay_corner==3);
+    assert(aspect_stretch==0); // committed with the other live settings
     assert(g_ld_postprocess.output && g_ld_anisotropy==16 && !g.n_samplers && !g.smp_ring_used && !g.smp_keys[0] && !g.smp_used[0]);
     assert(sampler_pages_reset_calls==1);
     assert(g_ld_frame_limiter.period==16667 && g_ld_frame_limiter.last_present==0);

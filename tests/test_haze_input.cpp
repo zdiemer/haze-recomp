@@ -90,6 +90,7 @@ void func_00098038(ppu_context*) {}
 void func_00305510(ppu_context*) {}
 extern "C" void cellPad_set_host_input_callback(CellPadHostInputCallback,void*) {}
 extern "C" void cellSail_set_host_playback_callback(CellSailHostPlaybackCallback,void*) {}
+extern "C" void rsx_live_draw_content_rect(uint32_t w,uint32_t h,uint32_t rect[4]) { rect[0]=rect[1]=0; rect[2]=w; rect[3]=h; }
 static HazeGamepadState fake_pad;
 bool haze_gamepad_initialize(const char*) { return true; }
 void haze_gamepad_configure(const char*) {}
