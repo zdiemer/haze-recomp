@@ -14,6 +14,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from test_img40_native import AVX512_CHECK
+
 ROOT = Path(__file__).resolve().parents[1]
 
 HARNESS = r'''
@@ -21,6 +23,16 @@ HARNESS = r'''
 #include "spu_helpers.h"
 #include <stdio.h>
 #include <string.h>
+''' + AVX512_CHECK + r'''
+static uint8_t ls[SPU_LS_SIZE];
+/* Every native call's registers and local store, so the AVX-512 build can be
+ * compared bit for bit with the integer-reference build. */
+static unsigned long long s_hash = 1469598103934665603ull;
+static void mix(const spu_context* c) {
+    const uint8_t* g = (const uint8_t*)c->gpr;
+    for (size_t i = 0; i < sizeof c->gpr; ++i) s_hash = (s_hash ^ g[i]) * 1099511628211ull;
+    for (size_t i = 0; i < SPU_LS_SIZE; ++i) s_hash = (s_hash ^ ls[i]) * 1099511628211ull;
+}
 
 SPU_THREAD_LOCAL void (*g_spu_trampoline_fn)(spu_context*);
 int g_spu_ls_watch_n = 0;
@@ -29,7 +41,6 @@ void spu_ls_watch_slow(uint32_t a, int w, const uint8_t* p, uint32_t pc, uint32_
     (void)a; (void)w; (void)p; (void)pc; (void)lr;
 }
 
-static uint8_t ls[SPU_LS_SIZE];
 static void put32(uint32_t at, uint32_t v) {
     ls[at] = (uint8_t)(v >> 24); ls[at + 1] = (uint8_t)(v >> 16); ls[at + 2] = (uint8_t)(v >> 8); ls[at + 3] = (uint8_t)v;
 }
@@ -101,6 +112,7 @@ static int pose(spu_context* ctx, float t, uint32_t index, uint32_t cache)
     for (int r = 80; r <= 90; ++r) ctx->gpr[r]._u32[0] = 0x80000000u + (uint32_t)r;
     memset(ls + 0x2000, 0, 32);
     if (!haze_img41_track_pose(ctx)) return -1;
+    mix(ctx);
     for (int r = 80; r <= 90; ++r) if (ctx->gpr[r]._u32[0] != 0x80000000u + (uint32_t)r) return -2;
     if (ctx->gpr[1]._u32[0] != 0x3F000 || ctx->gpr[1]._u32[1] != 0x1000 || ctx->pc != 0x2222) return -3;
     if (get32(0x3F010) != 0x2222 || get32(0x3F000 - 0x80) != 0x3F000) return -4;
@@ -123,6 +135,7 @@ static int sample(spu_context* ctx, float t, uint32_t components, uint32_t cache
     for (int r = 80; r <= 90; ++r) ctx->gpr[r]._u32[0] = 0x80000000u + (uint32_t)r;
     memset(ls + 0x2000, 0, 16);
     if (!haze_img41_track_sample(ctx)) return -1;
+    mix(ctx);
     for (int r = 80; r <= 90; ++r) if (ctx->gpr[r]._u32[0] != 0x80000000u + (uint32_t)r) return -2;
     if (ctx->gpr[1]._u32[0] != 0x3F000 || ctx->gpr[1]._u32[1] != 0x1000 || ctx->pc != 0x2222) return -3;
     if (get32(0x3F010) != 0x2222 || get32(0x3F000 - 0x110) != 0x3F000) return -4;
@@ -145,6 +158,7 @@ static int search(spu_context* ctx, uint32_t at, float t, uint32_t hint, uint32_
     for (int r = 80; r <= 90; ++r) ctx->gpr[r]._u32[0] = 0x80000000u + (uint32_t)r;
     put32(0x3F020, hint); put32(0x3F030, 0xDEAD);
     if (!haze_img41_key_search(ctx)) return -1;
+    mix(ctx);
     for (int r = 80; r <= 90; ++r) if (ctx->gpr[r]._u32[0] != 0x80000000u + (uint32_t)r) return -2;
     if (ctx->gpr[1]._u32[0] != 0x3F000 || ctx->pc != 0x2222 || get32(0x3F010) != 0x2222) return -3;
     if (get32(0x3F000 - 0xD0) != 0x3F000 || get32(0x3F000 - 0xA0) != 0x80000059u) return -4;
@@ -154,6 +168,10 @@ static int search(spu_context* ctx, uint32_t at, float t, uint32_t hint, uint32_
 
 int main(void) {
     static spu_context ctx;
+#ifdef SPU_FLOAT_NATIVE_RUNTIME
+    if (!avx512f()) return 77;
+    g_spu_float_native = 1;
+#endif
     ctx.ls = ls; ctx.image_id = 41; ctx.host_depth = 1;
     g_spu_ls_probe = 0; g_spu_smc_watch = 0;
     static const uint32_t table[7] = { 0x7528, 0x7528, 0x74D0, 0x7528, 0x74D0, 0x7528, 0x74D0 };
@@ -239,6 +257,7 @@ int main(void) {
     g_spu_ls_watch_n = 0;
     put32(0x8F2C, 0);
     printf("sample-table %d\n", sample(&ctx, 1.0f, 4, 0));
+    printf("hash %016llx\n", s_hash);
     return 0;
 }
 '''
@@ -334,16 +353,28 @@ class Img41Native(unittest.TestCase):
         sdk = ROOT / 'external' / 'ps3recomp' / 'runtime' / 'spu'
         if not compiler or not (sdk / 'spu_helpers.h').is_file():
             self.skipTest('clang-cl or the SDK checkout is unavailable')
-        with tempfile.TemporaryDirectory(prefix='haze-img41-') as name:
-            temp = Path(name)
+        def build_and_run(temp, extra):
             (temp / 'harness.c').write_text(HARNESS)
             exe = temp / 'harness.exe'
-            build = subprocess.run([compiler, '/nologo', '/TC', '/O2', '/W0', f'/I{sdk}', f'/I{ROOT / "port"}',
-                                    str(temp / 'harness.c'), str(ROOT / 'port' / 'haze_img41_native.c'),
+            build = subprocess.run([compiler, '/nologo', '/TC', '/O2', '/W0', '-msse4.1', f'/I{sdk}', f'/I{ROOT / "port"}',
+                                    str(temp / 'harness.c'), str(ROOT / 'port' / 'haze_img41_native.c'), *extra,
                                     f'/Fe{exe}', f'/Fo{temp}\\'], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            return subprocess.run([str(exe)], capture_output=True, text=True)
+
+        with tempfile.TemporaryDirectory(prefix='haze-img41-') as name:
+            run = build_and_run(Path(name), [])
             self.assertEqual(run.returncode, 0, run.stderr)
+        # The AVX-512 build must leave exactly the same registers and local
+        # store after every call (77: this CPU has no AVX-512).
+        with tempfile.TemporaryDirectory(prefix='haze-img41-native-') as name:
+            native = build_and_run(Path(name), ['/DSPU_FLOAT_NATIVE_RUNTIME=1', str(sdk / 'spu_float_native.c')])
+        if native.returncode != 77:
+            self.assertEqual(native.returncode, 0, native.stderr)
+            self.assertEqual(native.stdout, run.stdout)
+        output = run.stdout.split('\n')
+        self.assertTrue(output[-2].startswith('hash '))
+        run.stdout = '\n'.join(output[:-2] + [''])
         expected = []
         for fmt in ('0', '2'):
             expected += [f'{fmt} {t} {f} {lo} {hi}' for t, f, lo, hi in EXPECTED_PER_FORMAT]
