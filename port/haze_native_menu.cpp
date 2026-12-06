@@ -559,6 +559,62 @@ void sync(ppu_context* ctx,const HazeMenuView& view) {
     }
     displayed.revision=view.revision;
 }
+// A page highlights its k_defaultHighlight row when it opens, before its load
+// callbacks run. Campaign's Continue row (fefl_KS_text53) is then disabled when
+// there is no checkpoint; the game draws disabled text at half alpha, but the
+// highlight bar hides that and Select does nothing. Move the opening highlight
+// to the next enabled row below; the disabled row stays reachable so its
+// "cannot continue" hint can still be read.
+void skip_disabled_default(ppu_context* ctx) {
+    constexpr uint32_t visible=1,enabled=2,can_highlight=0x200,default_highlight=0x400,selected=0x800;
+    static uint32_t page=0,handle=0,ticks=0;
+    if (page!=target_page || handle!=vm_read32(target_page+0x28)) {
+        page=target_page; handle=vm_read32(target_page+0x28); ticks=0;
+    }
+    // The load callbacks finish within a few frames; never move the cursor later.
+    if (ticks>=120) return;
+    ++ticks;
+    const auto count=vm_read32(target_context+0x1f4),data=vm_read32(target_context+0x1f0),stride=vm_read32(target_context+0x1f8);
+    if (!valid(data) || count>65536 || stride<8 || stride>0x100) return;
+    for (uint32_t i=0;i<count;++i) {
+        const auto widget=vm_read32(data+i*stride);
+        if (!valid(widget)) continue;
+        const auto flags=vm_read32(widget+0x30);
+        const auto wanted=visible|can_highlight|default_highlight|selected;
+        if ((flags&(wanted|enabled))!=wanted) continue;
+        const auto parent=call(ctx,func_003141D0,widget+0x40,target_context);
+        if (!valid(parent)) return;
+        const auto rows=vm_read32(parent+0x60),items=vm_read32(parent+0x64);
+        if (!valid(items) || rows>1024) return;
+        // Siblings come from the context's widget table; the parent's handle
+        // list (read only) gives their order. It draws from the end, so rows
+        // below come earlier.
+        std::unordered_map<uint32_t,uint32_t> by_handle;
+        for (uint32_t k=0;k<count;++k) {
+            const auto other=vm_read32(data+k*stride);
+            if (valid(other) && call(ctx,func_003141D0,other+0x40,target_context)==parent)
+                by_handle[vm_read32(other+0x28)]=other;
+        }
+        uint32_t at=rows;
+        for (uint32_t j=0;j<rows;++j) if (vm_read32(items+j*8)==vm_read32(widget+0x28)) at=j;
+        for (uint32_t j=at;j-->0;) {
+            const auto found=by_handle.find(vm_read32(items+j*8));
+            if (found==by_handle.end()) continue;
+            const auto next=found->second;
+            const auto next_flags=vm_read32(next+0x30);
+            if ((next_flags&(visible|enabled|can_highlight))!=(visible|enabled|can_highlight)) continue;
+            call(ctx,func_002EF780,next);
+            std::fprintf(stderr,"[haze-menu] opening highlight moved from disabled %s to %s\n",
+                         id(widget).c_str(),id(next).c_str());
+            ticks=120;
+            return;
+        }
+        std::fprintf(stderr,"[haze-menu] no enabled row below disabled %s (row %u of %u)\n",
+                     id(widget).c_str(),at,rows);
+        ticks=120;
+        return;
+    }
+}
 }
 void haze_native_popup_material(ppu_context* ctx,uint32_t widget) {
     // The original nine-slice owns corner coverage. Fill its interior using
@@ -677,6 +733,7 @@ void haze_native_menu_tick(ppu_context* ctx) {
         if (displayed.generation) haze_menu_command({displayed.generation,HazeMenuCommandKind::Departed});
         restore_children(ctx); displayed={}; target_page=0; return;
     }
+    skip_disabled_default(ctx);
 #ifdef _WIN32
     const auto coop=haze_coop_take_action();
     if (coop.generation && coop.generation==view.generation &&
