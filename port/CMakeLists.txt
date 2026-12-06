@@ -379,7 +379,9 @@ if(WIN32)
     # on the renderer thread, and the pool stops before the blob caches free.
     # GPU selection only chooses the adapter before the device exists and
     # reports it; device, queue and swap-chain ownership are unchanged.
-    if(NOT HAZE_RSX_HASH STREQUAL "a9a66c52e42e4501a332015d9a26ee2d3539234087e38487e4ca52d4e965ffba")
+    # The GPU memory check queries the device's adapter every 128 presents and
+    # only records numbers; init now stops if a fixed buffer cannot be made.
+    if(NOT HAZE_RSX_HASH STREQUAL "45d3c3d2034d961590762723aeb8d09d7ed4dbe9d0b375c93cef0d31ff1265fd")
         message(FATAL_ERROR "Renderer changed: audit the Haze live-settings transaction before building")
     endif()
     # Capture while DXGI still owns this backbuffer, before Present rotates it.

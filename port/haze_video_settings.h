@@ -54,6 +54,44 @@ inline bool scaled_render_resolution(const std::string& resolution,const std::st
     out=std::to_string(axis(r.host_w))+"x"+std::to_string(axis(r.host_h));
     return true;
 }
+// GPU memory for automatic render resolution (#20). Peak dedicated use
+// measured in the deck scene on 2026-12-06 was linear: about 1.2 GB fixed,
+// 115 MB per million render pixels and 12 bytes per shadow-map texel
+// (1280x720: 1299 MB, 2560x1440: 1595, 3840x2160: 2126, 5120x2880: 2889;
+// 2560x1440 with an 8192 shadow map: 2371). The estimate rounds each up.
+inline unsigned shadow_size(const std::string& shadow,unsigned render_height) {
+    if (shadow=="native") return 2048;
+    if (shadow=="follow") return unsigned((2048ull*render_height+360)/720);
+    return unsigned(std::strtoul(shadow.c_str(),nullptr,10));
+}
+inline unsigned estimated_gpu_mb(unsigned width,unsigned height,unsigned shadow) {
+    return unsigned(1200+120.0*width*height/1e6+13.0*double(shadow)*shadow/1e6+.5);
+}
+// requested_* describe the size asked for, before any reduction.
+struct MemoryFit { unsigned width,height,estimate_mb; bool reduced,fits; unsigned requested_mb; bool requested_fits; };
+// The automatic render resolution: the detected size, or the largest smaller
+// standard 16:9 size whose rendered size (after render scale) is estimated
+// to fit four fifths of the budget, leaving room for other programs and for
+// scenes heavier than the measured one. Never below 1280x720.
+inline MemoryFit memory_fit(unsigned width,unsigned height,unsigned scale_percent,
+                            const std::string& shadow,unsigned budget_mb) {
+    auto estimate=[&](unsigned w,unsigned h) {
+        const unsigned rw=unsigned((uint64_t(w)*scale_percent+50)/100), rh=unsigned((uint64_t(h)*scale_percent+50)/100);
+        return estimated_gpu_mb(rw,rh,shadow_size(shadow,rh));
+    };
+    const uint64_t limit=uint64_t(budget_mb)*4/5;
+    MemoryFit fit{width,height,estimate(width,height),false,false,0,false};
+    fit.fits=fit.requested_fits=fit.estimate_mb<=limit;
+    fit.requested_mb=fit.estimate_mb;
+    if (fit.fits || height<=720) return fit;
+    for (unsigned h:{2160u,1800u,1440u,1080u,900u,720u}) {
+        if (h>=height) continue;
+        fit={h*16/9,h,estimate(h*16/9,h),true,false,fit.requested_mb,false};
+        fit.fits=fit.estimate_mb<=limit;
+        if (fit.fits) break;
+    }
+    return fit;
+}
 inline bool automatic_size(const rsx_graphics_option& o) {
     return !std::strcmp(o.key,"render_resolution") || !std::strcmp(o.key,"window_size");
 }
