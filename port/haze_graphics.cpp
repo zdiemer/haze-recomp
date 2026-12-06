@@ -52,6 +52,18 @@ bool haze_graphics_initialize() {
         if(effective["window_size"]=="auto")
             effective["window_size"]=dimensions(detected.window_width,detected.window_height);
     }
+    {
+        std::string scaled;
+        if(!haze_video::scaled_render_resolution(effective["render_resolution"],effective["render_scale"],scaled)) {
+            std::fprintf(stderr,"[graphics] Invalid render_resolution=%s with render_scale=%s\n",
+                effective["render_resolution"].c_str(),effective["render_scale"].c_str());
+            return false;
+        }
+        if(scaled!=effective["render_resolution"])
+            std::fprintf(stderr,"[graphics] render_scale=%s%%: rendering %s at %s\n",effective["render_scale"].c_str(),
+                effective["render_resolution"].c_str(),scaled.c_str());
+        effective["render_resolution"]=scaled;
+    }
     std::fprintf(stderr,"[graphics] %s %s\n",file.is_open() ? "Loaded" : "Defaults; no file at",path);
     for (const auto& option:haze_video::options()) {
         const auto& value=effective.at(option.key);

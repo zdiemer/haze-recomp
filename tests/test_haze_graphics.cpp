@@ -113,6 +113,33 @@ int main() {
     _putenv_s("RSX_RENDER_RESOLUTION","auto"); _putenv_s("RSX_WINDOW_SIZE","auto");
     assert(haze_display_detect("primary",detected)); assert(haze_graphics_initialize()); check_defaults();
     clear_options(); config("[graphics]\nrender_resolution=automatic\n"); assert(!haze_graphics_initialize());
+    // Render scale multiplies the resolved render resolution, rounding each axis.
+    clear_options(); config("[graphics]\nrender_resolution=1920x1080\nrender_scale=50\n");
+    assert(haze_graphics_initialize()); assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"960x540"));
+    clear_options(); config("[graphics]\nrender_resolution=native\nrender_scale=150\n");
+    assert(haze_graphics_initialize()); assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"1920x1080"));
+    clear_options(); config("[graphics]\nrender_resolution=2560x1440\nrender_scale=67\n");
+    assert(haze_graphics_initialize()); assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"1715x965"));
+    clear_options(); config("[graphics]\nrender_resolution=6000x3000\nrender_scale=200\n");
+    assert(haze_graphics_initialize()); assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"8192x6000"));
+    clear_options(); config("[graphics]\nrender_resolution=native\nrender_scale=100\n");
+    assert(haze_graphics_initialize()); assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"native"));
+    clear_options(); config("[graphics]\nrender_resolution=auto\nrender_scale=75\n");
+    assert(haze_display_detect("primary",detected)); assert(haze_graphics_initialize());
+    { char expected[32]; snprintf(expected,sizeof expected,"%ux%u",(detected.render_width*75+50)/100,(detected.render_height*75+50)/100);
+      assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),expected)); }
+    // A launcher's explicit render size is scaled too, and the scale itself can be overridden.
+    clear_options(); config("[graphics]\nrender_scale=50\n"); _putenv_s("RSX_RENDER_RESOLUTION","1000x500");
+    assert(haze_graphics_initialize()); assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"500x250"));
+    clear_options(); config("[graphics]\nrender_resolution=1000x500\nrender_scale=50\n"); _putenv_s("HAZE_RENDER_SCALE","200");
+    assert(haze_graphics_initialize()); assert(!std::strcmp(std::getenv("RSX_RENDER_RESOLUTION"),"2000x1000"));
+    for (const char* bad:{"49","201","75%","0","075x","1000","-50"}) {
+        assert(!haze_video::render_scale_percent(bad));
+        const std::string text=std::string("[graphics]\nrender_scale=")+bad+"\n";
+        clear_options(); config(text.c_str()); assert(!haze_graphics_initialize());
+    }
+    assert(!haze_video::render_scale_percent(""));
+    assert(haze_video::render_scale_percent("050")==50 && haze_video::restart_required("render_scale"));
     assert(!std::getenv("RSX_MAX_FPS"));
     clear_options(); config("[graphics]\nmonitor=16\n");
     haze_display_defaults unused{};

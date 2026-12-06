@@ -40,7 +40,7 @@ void video_update(bool focused) {
 }
 HazeMenuRow choices(const char* key,const char* label,std::vector<HazeMenuChoice> values,const char* hint) {
     HazeMenuRow row{key,label,edited.at(key),hint,std::move(values)};
-    if (std::string(key)=="render_resolution" || std::string(key)=="shadow_resolution") row.hint+=" Restart required.";
+    if (std::string(key)=="render_resolution" || std::string(key)=="render_scale" || std::string(key)=="shadow_resolution") row.hint+=" Restart required.";
     if (std::string(key)=="display_mode" || std::string(key)=="monitor" || std::string(key)=="window_size") row.hint+=" Apply previews this change for 15 seconds; Keep saves it.";
     if (loaded.overrides.count(key)) row.hint+=" Your launch options currently set this to "+loaded.effective.at(key)+".";
     else if (std::find(loaded.restart.begin(),loaded.restart.end(),key)!=loaded.restart.end())
@@ -64,6 +64,7 @@ std::vector<HazeMenuRow> rows() {
         choices("monitor","Display",std::move(monitors),"Unavailable displays are rejected when you apply."),
         choices("window_size","Window size",{{"auto","Automatic"},{"960x540","960 x 540"},{"1280x720","1280 x 720"},{"1920x1080","1920 x 1080"},{"2560x1440","2560 x 1440"}},"Used in windowed mode."),
         choices("render_resolution","Render resolution",{{"auto","Automatic"},{"native","Original game resolution"},{"1280x720","1280 x 720"},{"1920x1080","1920 x 1080"},{"2560x1440","2560 x 1440"},{"3840x2160","3840 x 2160"}},"Automatic uses the largest 16:9 size that fits your desktop. Higher resolutions use more GPU memory."),
+        choices("render_scale","Render scale",{{"50","50%"},{"67","67%"},{"75","75%"},{"85","85%"},{"100","100%"},{"125","125%"},{"150","150%"},{"200","200%"}},"Render at a percentage of the render resolution, then scale to the window. Lower values reduce GPU work but look softer; values above 100% supersample for smoother edges."),
         choices("aspect_ratio","Aspect ratio",{{"fit","Keep 16:9"},{"stretch","Stretch to fill"}},"Keep 16:9 shows the game's image unstretched, with black bars on wider, taller or resized windows. Stretch fills the window."),
         choices("vsync","VSync",{{"auto","Automatic"},{"on","On"},{"off","Off"}},"Synchronize presentation with your display."),
         choices("frame_limit","Frame limit",{{"30","30 FPS"},{"60","60 FPS"},{"90","90 FPS"},{"120","120 FPS"},{"144","144 FPS"},{"165","165 FPS"},{"240","240 FPS"},{"0","Unlimited"}},"Gameplay timing above 30 FPS is experimental."),
