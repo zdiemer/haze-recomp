@@ -604,6 +604,11 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'GPU vertex decoder oracle compilation failed.' }
     & $vertexPullTest
     if ($LASTEXITCODE -ne 0) { throw 'GPU vertex decoder WARP oracle failed.' }
+    $compilePoolTest = Join-Path $root 'local/test_shader_compile_pool.exe'
+    & $clang /nologo /W0 /O1 /std:c17 "/I$sdk/include" "/Fe$compilePoolTest" "/Fo$root/local/" "$sdk/libs/video/tests/test_shader_compile_pool.c" /link d3dcompiler.lib
+    if ($LASTEXITCODE -ne 0) { throw 'Shader compile pool test compilation failed.' }
+    & $compilePoolTest
+    if ($LASTEXITCODE -ne 0) { throw 'Shader compile pool regression failed.' }
     $predicateTest = Join-Path $root 'local/test_fp_predication.exe'
     & $clang /nologo /EHsc /W0 /O1 "/I$sdk/include" "/Fe$predicateTest" "/Fo$root/local/" "$sdk/libs/video/tests/test_fp_predication.cpp" "$sdk/libs/video/rsx_fp_decompiler.c" /link d3d11.lib d3dcompiler.lib
     if ($LASTEXITCODE -ne 0) { throw 'Fragment predication test compilation failed.' }
