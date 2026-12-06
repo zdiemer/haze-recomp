@@ -18,13 +18,29 @@ def build_installer(msi, tools, output, version):
             stream.write(ROOT / 'config' / name, 'tools/' + name)
         for name in ('setup.ps1', 'setup-common.ps1'):
             stream.write(ROOT / 'scripts' / name, 'scripts/' + name)
+    # Version information and a manifest, like any other Windows program:
+    # Explorer shows them, and antivirus heuristics treat an unsigned
+    # executable without them as more suspicious (#200).
+    info = output / 'setup-info.cs'
+    info.write_text(f'''using System.Reflection;
+[assembly: AssemblyTitle("Haze Recomp Setup")]
+[assembly: AssemblyDescription("Installs Haze Recomp from your own Haze disc image")]
+[assembly: AssemblyCompany("Haze Recomp project")]
+[assembly: AssemblyProduct("Haze Recomp")]
+[assembly: AssemblyCopyright("MIT License; see LICENSE")]
+[assembly: AssemblyVersion("{version}.0")]
+[assembly: AssemblyFileVersion("{version}.0")]
+[assembly: AssemblyInformationalVersion("{version}")]
+''', encoding='utf-8')
     compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     result = output / f'HazeRecomp-{version}-Setup.exe'
     subprocess.run([str(compiler), '/nologo', '/target:winexe', '/platform:x64',
         '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
         '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
         f'/win32icon:{(ROOT / "assets" / "haze-logo.ico").resolve()}',
+        f'/win32manifest:{(ROOT / "installer" / "app.manifest").resolve()}',
         f'/resource:{payload.resolve()},payload.zip', f'/out:{result.resolve()}',
-        str(ROOT / 'installer/Program.cs')], check=True)
+        str(ROOT / 'installer/Program.cs'), str(info)], check=True)
+    info.unlink()
     subprocess.run([str(result.resolve()), '--verify-payload'], check=True)
     return result
