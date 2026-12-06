@@ -432,7 +432,7 @@ if(WIN32)
     string(REPLACE "\r\n" "\n" HAZE_AUDIO_TEXT "${HAZE_AUDIO_TEXT}")
     string(SHA256 HAZE_AUDIO_HASH "${HAZE_AUDIO_TEXT}")
     # Audit both the output shutdown and pre-clamp limiter hooks on SDK changes.
-    if(NOT HAZE_AUDIO_HASH STREQUAL "b174688dc8ae62fa67f35888477b5543310cdfee33e6f613e9bb796b7b0c0504")
+    if(NOT HAZE_AUDIO_HASH STREQUAL "1e3b661ba57082e7c457ecf28703f8fad74570bb4dec41e2bd0804d4bf389eac")
         message(FATAL_ERROR "Audio backend changed: audit native output shutdown and limiter before building")
     endif()
     string(REPLACE "    /* Clip to [-1.0, 1.0] */"

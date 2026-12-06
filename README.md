@@ -161,6 +161,11 @@ menu) open the PC video and sound pages. Changes are staged until **Apply**; **B
 edits. Display changes offer a 15-second **Keep/Revert** confirmation. Render
 resolution and shadow resolution require restarting.
 
+Sound follows the Windows default output device. Changing the default,
+unplugging a headset or resuming from sleep moves it to the current default
+within about a second, without restarting; with no output device the game keeps
+running silently and picks one up when it appears.
+
 Alternatively, edit [config/graphics.ini](config/graphics.ini), then press **F6** to apply
 filtering, FXAA, sharpening, exposure, VSync, frame-limit, aspect-ratio, character-detail and performance-overlay changes live.
 Editing alone does not apply changes; the window title reports the reload result.
