@@ -67,6 +67,8 @@ static void haze_spu_trace(unsigned phase, const spu_async_trace_snapshot* job,
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <cstring>
+#include <string>
 #include "haze_quit.h"
 #ifdef _WIN32
 #include "haze_video_backend.h"
@@ -244,6 +246,9 @@ int rsx_live_draw_set_texture_write_watch(void*, size_t);
 int rsx_live_draw_init(void*, uint32_t, uint32_t,
     const uint8_t* (*)(void*, uint32_t, uint32_t, uint32_t), void*);
 void rsx_live_draw_present(uint32_t);
+int rsx_live_draw_gpu_fallback(void);
+const char* rsx_live_draw_gpu_selected(void);
+void haze_overlay_notice(const char*, const char*);
 void rsx_live_draw_dump_present_samples(void);
 void rsx_live_draw_dump_shader_cache(void);
 void haze_fingerprint_frame(uint32_t flips);
@@ -385,6 +390,19 @@ static DWORD WINAPI frame_clock(LPVOID)
             rsx_null_backend_suppress_present(1);
             haze_input_attach(rsx_null_backend_get_hwnd());
             fprintf(stderr, "[rsx] native live D3D12 renderer selected\n");
+            if (const int gpu_fallback = rsx_live_draw_gpu_fallback()) {
+                // The notice font has capitals, digits, space and . : / - ( ).
+                std::string using_gpu = "USING ";
+                for (const char* c = rsx_live_draw_gpu_selected(); c && *c; ++c) {
+                    const char u = *c >= 'a' && *c <= 'z' ? char(*c - 'a' + 'A') : *c;
+                    const bool shown = (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') ||
+                        (u && std::strchr(" .:/-()", u));
+                    using_gpu += shown ? u : ' ';
+                }
+                haze_overlay_notice(gpu_fallback == 2 ? "CHOSEN GRAPHICS CARD UNSUPPORTED"
+                                                      : "CHOSEN GRAPHICS CARD NOT FOUND",
+                                    using_gpu.substr(0, 40).c_str());
+            }
         } else {
             fprintf(stderr, "[rsx] native live renderer failed; stopping graphics\n");
             rsx_ok = 0;

@@ -179,6 +179,14 @@ sharpening also offsets some of the softness of values below 100%.
 Screenshots are taken after resizing, so they match the window whatever the
 render scale.
 
+**Graphics card** chooses the GPU that renders Haze: Automatic uses the
+high-performance GPU, Power saving prefers integrated graphics, and each
+detected GPU is listed by name (a restart applies the change). If the chosen
+GPU is missing at launch, Haze uses the automatic choice and says so on screen.
+The boot log lists every GPU and reports the one in use, its driver, feature
+level, memory and whether it drives the game's display; rendering on a GPU
+that doesn't drive the display works, but Windows copies each frame across.
+
 Sound follows the Windows default output device. Changing the default,
 unplugging a headset or resuming from sleep moves it to the current default
 within about a second, without restarting; with no output device the game keeps
