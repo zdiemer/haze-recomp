@@ -369,7 +369,11 @@ if(WIN32)
     # waits or the drain ends; the method entry anchor below is unchanged.
     # In-memory key hashing and FP constant rows touch no settings, PSO keys,
     # descriptors or fences.
-    if(NOT HAZE_RSX_HASH STREQUAL "7a4001f96280050f93721a6c14bbbecc0589143de0ef33a768151d35fa70616f")
+    # Scanout buffers follow the window's client area (ld_resize_swap_buffers,
+    # also used by the display transaction). The present-scale pass and movie
+    # staging texture are renderer-owned and reused only after the present
+    # fence; the aspect policy is a plain flag the live transaction sets.
+    if(NOT HAZE_RSX_HASH STREQUAL "f51a25cce46801850a5e2c35bb01b875da52f0889397ce4e6d0879b17fe790da")
         message(FATAL_ERROR "Renderer changed: audit the Haze live-settings transaction before building")
     endif()
     # Capture while DXGI still owns this backbuffer, before Present rotates it.

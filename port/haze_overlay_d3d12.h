@@ -99,9 +99,6 @@ static void haze_overlay_draw(uint32_t backbuffer) {
         const haze_overlay_stats stats=haze_overlay_measure(g_ld_present_total,LD_PRESENT_RING_CAP,
             g_ld_qpc_frequency,haze_overlay_read_present,NULL);
         char line[80]; memset(haze_overlay_text,' ',sizeof haze_overlay_text);
-        RECT client;
-        if (GetClientRect(g_ld_display_hwnd,&client) && client.bottom>0)
-            haze_overlay_display_height=(unsigned)client.bottom;
         if (stats.ready) {
             snprintf(line,sizeof line,haze_overlay_mode==1 ? "%.0f FPS" : "PRESENT: %.1f FPS",stats.fps);
             haze_overlay_columns=(unsigned)strlen(line); haze_overlay_line(0,line);
@@ -120,7 +117,9 @@ static void haze_overlay_draw(uint32_t backbuffer) {
             haze_overlay_line(5,"CPU / GPU TIME: N/A");
         }
     }
-    const haze_overlay_rect rect=haze_overlay_layout(g_ld_resolution.host_w,g_ld_resolution.host_h,
+    /* The backbuffer is the window's client area, one pixel per window pixel. */
+    haze_overlay_display_height=g_ld_swap_h;
+    const haze_overlay_rect rect=haze_overlay_layout(g_ld_swap_w,g_ld_swap_h,
         haze_overlay_display_height,haze_overlay_mode,haze_overlay_corner,haze_overlay_columns);
     struct { float area[4]; char text[240]; } constants={{rect.x,rect.y,rect.pixel,haze_overlay_mode==2 ? 6.0f : 1.0f},{0}};
     memcpy(constants.text,haze_overlay_text,sizeof constants.text);

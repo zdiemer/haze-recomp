@@ -38,9 +38,18 @@ restoration remains visible with a retry action rather than claiming success.
 The timer runs in the render loop independently of menu visibility.
 
 Render resolution and shadow resolution still require a restart. Other live changes include frame limit,
-VSync, FXAA, texture filtering, mip bias, sharpening, brightness and character detail. The page
+VSync, aspect ratio, FXAA, texture filtering, mip bias, sharpening, brightness and character detail. The page
 explains saved values that differ from active launch overrides. Monitor choices
 are currently numbered; unavailable displays fail validation on Apply.
+
+Presentation scales the final image into the window rather than letting DXGI
+stretch a render-sized swap chain. Swap-chain buffers follow the window's
+client area; a compute pass writes the image at the aspect-fit rectangle with
+black bars (Keep 16:9) or at the whole window (Stretch to fill), and the
+renderer copies it into the backbuffer. When the window and render sizes match
+and no bars are needed, the image is copied directly. Automatic render
+resolution is the largest 16:9 size within the desktop. The diagnostic
+`LD_FRAME_DUMP_SCANOUT=1` adds the presented backbuffer to frame dumps.
 
 The frame limit releases presents on a fixed interval grid, using a
 high-resolution timer followed by a short spin of about one millisecond. Timer
