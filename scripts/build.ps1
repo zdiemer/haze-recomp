@@ -609,6 +609,11 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Shader compile pool test compilation failed.' }
     & $compilePoolTest
     if ($LASTEXITCODE -ne 0) { throw 'Shader compile pool regression failed.' }
+    $adapterTest = Join-Path $root 'local/test_adapter_select.exe'
+    & $clang /nologo /W0 /O1 "/I$sdk/include" "/Fe$adapterTest" "/Fo$root/local/" "$sdk/libs/video/tests/test_adapter_select.c"
+    if ($LASTEXITCODE -ne 0) { throw 'Render GPU selection test compilation failed.' }
+    & $adapterTest
+    if ($LASTEXITCODE -ne 0) { throw 'Render GPU selection regression failed.' }
     $predicateTest = Join-Path $root 'local/test_fp_predication.exe'
     & $clang /nologo /EHsc /W0 /O1 "/I$sdk/include" "/Fe$predicateTest" "/Fo$root/local/" "$sdk/libs/video/tests/test_fp_predication.cpp" "$sdk/libs/video/rsx_fp_decompiler.c" /link d3d11.lib d3dcompiler.lib
     if ($LASTEXITCODE -ne 0) { throw 'Fragment predication test compilation failed.' }

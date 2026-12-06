@@ -377,7 +377,9 @@ if(WIN32)
     # the method entry anchor), restores g.rsx before the draw continues, and
     # its compile pool owns only HLSL and bytecode; PSOs and descriptors stay
     # on the renderer thread, and the pool stops before the blob caches free.
-    if(NOT HAZE_RSX_HASH STREQUAL "095eb6a95a7bbed59bff0ad477b2f70ecc1c475d8d55113a4afc61e026890386")
+    # GPU selection only chooses the adapter before the device exists and
+    # reports it; device, queue and swap-chain ownership are unchanged.
+    if(NOT HAZE_RSX_HASH STREQUAL "a9a66c52e42e4501a332015d9a26ee2d3539234087e38487e4ca52d4e965ffba")
         message(FATAL_ERROR "Renderer changed: audit the Haze live-settings transaction before building")
     endif()
     # Capture while DXGI still owns this backbuffer, before Present rotates it.

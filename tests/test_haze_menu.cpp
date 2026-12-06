@@ -26,6 +26,11 @@ unsigned haze_input_menu_button(int vk) {
 bool haze_prompts_draw_icon(void*,int,int,int,int) { return false; }
 bool haze_prompts_draw_binding(void*,HazeInputFamily,const char*,int,int,int) { return false; }
 HazeInputFamily haze_input_family() { return HazeInputFamily::Keyboard; }
+// The renderer's GPU list: a hybrid machine with two identical names.
+static const char* const test_gpus[]={"NVIDIA GeForce RTX 5080","AMD Radeon(TM) Graphics","AMD Radeon(TM) Graphics (2)"};
+extern "C" unsigned rsx_live_draw_gpu_count(void) { return 3; }
+extern "C" const char* rsx_live_draw_gpu_label(unsigned i) { return i<3 ? test_gpus[i] : nullptr; }
+extern "C" const char* rsx_live_draw_gpu_selected(void) { return test_gpus[0]; }
 static HazeGraphicsState graphics;
 static unsigned applies;
 static bool fail_apply;
@@ -76,6 +81,22 @@ int main() {
     assert(!haze_menu_request(HazeMenuPage::Audio));
     assert(!haze_menu_request(HazeMenuPage(99)));
     open(); assert(haze_menu_active() && !haze_menu_blocks_input() && !activations);
+    {
+        const auto all=rows();
+        const auto gpu=std::find_if(all.begin(),all.end(),[](const HazeMenuRow& r){return r.key=="gpu";});
+        assert(gpu!=all.end() && gpu->value=="auto");
+        std::vector<std::string> values;
+        for (const auto& c:gpu->choices) values.push_back(c.value);
+        assert(values==std::vector<std::string>({"auto","power-saving",test_gpus[0],test_gpus[1],test_gpus[2]}));
+        assert(gpu->hint.find("In use: NVIDIA GeForce RTX 5080.")!=std::string::npos);
+        assert(gpu->hint.find("Restart required.")!=std::string::npos);
+        assert(haze_video::restart_required("gpu"));
+        // Quality presets keep the GPU choice.
+        haze_video::Values v=haze_video::defaults(); v["gpu"]=test_gpus[1];
+        assert(haze_video::preset(v,"Low") && v.at("gpu")==test_gpus[1]);
+    }
+    send(K::Change,"gpu",test_gpus[2]); assert(edited.at("gpu")==test_gpus[2]);
+    send(K::Change,"gpu","auto");
     send(K::Change,"quality","Medium");
     assert(edited.at("anisotropic_filtering")=="4" && graphics.configured.at("anisotropic_filtering")=="1");
     send(K::Apply); assert(applies==1 && graphics.configured.at("anisotropic_filtering")=="4");

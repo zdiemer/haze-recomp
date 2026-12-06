@@ -3,6 +3,12 @@
 #include <algorithm>
 #include <cstdio>
 
+extern "C" {
+unsigned rsx_live_draw_gpu_count(void);
+const char* rsx_live_draw_gpu_label(unsigned index);
+const char* rsx_live_draw_gpu_selected(void);
+}
+
 namespace {
 haze_video::Values edited;
 HazeGraphicsState loaded;
@@ -40,7 +46,7 @@ void video_update(bool focused) {
 }
 HazeMenuRow choices(const char* key,const char* label,std::vector<HazeMenuChoice> values,const char* hint) {
     HazeMenuRow row{key,label,edited.at(key),hint,std::move(values)};
-    if (std::string(key)=="render_resolution" || std::string(key)=="render_scale" || std::string(key)=="shadow_resolution") row.hint+=" Restart required.";
+    if (std::string(key)=="render_resolution" || std::string(key)=="render_scale" || std::string(key)=="shadow_resolution" || std::string(key)=="gpu") row.hint+=" Restart required.";
     if (std::string(key)=="display_mode" || std::string(key)=="monitor" || std::string(key)=="window_size") row.hint+=" Apply previews this change for 15 seconds; Keep saves it.";
     if (loaded.overrides.count(key)) row.hint+=" Your launch options currently set this to "+loaded.effective.at(key)+".";
     else if (std::find(loaded.restart.begin(),loaded.restart.end(),key)!=loaded.restart.end())
@@ -59,9 +65,15 @@ std::vector<HazeMenuRow> rows() {
         {{"Low","Low"},{"Medium","Medium"},{"High","High"},{"Custom","Custom"}}};
     std::vector<HazeMenuChoice> monitors{{"primary","Primary display"}};
     for (int i=1;i<=16;++i) monitors.push_back({std::to_string(i),"Display "+std::to_string(i)});
+    std::vector<HazeMenuChoice> gpus{{"auto","Automatic"},{"power-saving","Power saving"}};
+    for (unsigned i=0;i<rsx_live_draw_gpu_count();++i)
+        if (const char* name=rsx_live_draw_gpu_label(i)) gpus.push_back({name,name});
+    std::string gpu_hint="Choose the GPU that renders Haze. Automatic uses the high-performance GPU; Power saving prefers integrated graphics.";
+    if (const char* in_use=rsx_live_draw_gpu_selected()) gpu_hint+=std::string(" In use: ")+in_use+".";
     return {quality,
         choices("display_mode","Display mode",{{"borderless","Borderless"},{"windowed","Windowed"},{"fullscreen","Fullscreen"}},"Choose how Haze uses your display."),
         choices("monitor","Display",std::move(monitors),"Unavailable displays are rejected when you apply."),
+        choices("gpu","Graphics card",std::move(gpus),gpu_hint.c_str()),
         choices("window_size","Window size",{{"auto","Automatic"},{"960x540","960 x 540"},{"1280x720","1280 x 720"},{"1920x1080","1920 x 1080"},{"2560x1440","2560 x 1440"}},"Used in windowed mode."),
         choices("render_resolution","Render resolution",{{"auto","Automatic"},{"native","Original game resolution"},{"1280x720","1280 x 720"},{"1920x1080","1920 x 1080"},{"2560x1440","2560 x 1440"},{"3840x2160","3840 x 2160"}},"Automatic uses the largest 16:9 size that fits your desktop. Higher resolutions use more GPU memory."),
         choices("render_scale","Render scale",{{"50","50%"},{"67","67%"},{"75","75%"},{"85","85%"},{"100","100%"},{"125","125%"},{"150","150%"},{"200","200%"}},"Render at a percentage of the render resolution, then scale to the window. Lower values reduce GPU work but look softer; values above 100% supersample for smoother edges."),

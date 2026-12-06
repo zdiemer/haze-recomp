@@ -107,7 +107,7 @@ inline bool parse(std::istream& file,Values& result,std::string& error) {
 }
 inline bool restart_required(const std::string& key) {
     return key=="display_mode" || key=="monitor" || key=="window_size" ||
-        key=="render_resolution" || key=="render_scale" || key=="shadow_resolution";
+        key=="render_resolution" || key=="render_scale" || key=="shadow_resolution" || key=="gpu";
 }
 // Quality presets leave display, timing and brightness preferences alone.
 inline bool preset(Values& values,const std::string& name) {
