@@ -20,7 +20,7 @@ internal sealed class Installer : Form
     readonly Label status = new Label();
     readonly ProgressBar progress = new ProgressBar();
     readonly string logDirectory;
-    bool running, complete;
+    bool running, complete, existingInstall;
 
     [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiOpenPackage(string path, out uint handle);
     [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiGetProperty(uint handle, string name, StringBuilder value, ref uint length);
@@ -93,14 +93,32 @@ internal sealed class Installer : Form
         destination.SetBounds(30, 240, 608, 28); Controls.Add(destination);
         reuse.Text = "Keep my existing prepared game and firmware";
         reuse.SetBounds(30, 276, 605, 25);
-        reuse.Checked = File.Exists(Path.Combine(destination.Text, "launcher.ini"));
         Controls.Add(reuse);
+        // Keeping the prepared game only makes sense for an existing install
+        // at the chosen location; otherwise the option is unticked and greyed.
+        UpdateReuse();
+        destination.TextChanged += delegate { UpdateReuse(); };
         status.SetBounds(30, 309, 608, 36); status.Text = "Your saves and customized settings are preserved when upgrading.";
         Controls.Add(status);
         progress.SetBounds(30, 360, 465, 22); Controls.Add(progress);
         install.Text = "Install"; install.SetBounds(528, 350, 110, 38); install.Click += BeginInstall; Controls.Add(install);
         logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Haze Recomp", "InstallerLogs", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N"));
         FormClosing += delegate(object sender, FormClosingEventArgs e) { if (running) e.Cancel = true; };
+    }
+
+    static bool HasInstall(string folder)
+    {
+        try { return !String.IsNullOrWhiteSpace(folder) && File.Exists(Path.Combine(folder.Trim(), "launcher.ini")); }
+        catch { return false; } // An unfinished or invalid path while typing.
+    }
+
+    void UpdateReuse()
+    {
+        bool existing = HasInstall(destination.Text);
+        reuse.Enabled = existing && !running && !complete;
+        if (existing != existingInstall) reuse.Checked = existing; // Default to keeping an existing install.
+        if (!existing) reuse.Checked = false;
+        existingInstall = existing;
     }
 
     static string Quote(string value)
@@ -209,9 +227,9 @@ internal sealed class Installer : Form
             status.Text = "Installation did not complete. You can retry with the same ISO.";
             progress.Style = ProgressBarStyle.Continuous;
             MessageBox.Show(this, error.Message + "\n\nInstaller logs: " + logDirectory, "Installation failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            browse.Enabled = iso.Enabled = destination.Enabled = reuse.Enabled = true;
+            browse.Enabled = iso.Enabled = destination.Enabled = true;
         } finally {
-            running = false; install.Enabled = true;
+            running = false; install.Enabled = true; UpdateReuse();
             // Only remove the unique directory created by this installer instance.
             try { if (Directory.Exists(temporary)) Directory.Delete(temporary, true); } catch { }
         }
