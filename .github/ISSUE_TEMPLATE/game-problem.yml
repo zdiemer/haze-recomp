@@ -1,0 +1,49 @@
+name: Crash or problem in the game
+description: The game crashed, froze, or something looks, sounds or plays wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A diagnostics report contains the game's logs, settings and system details, so please attach one.
+  - type: input
+    id: version
+    attributes:
+      label: Haze Recomp version
+      description: The `VERSION` file in the install folder shows it.
+      placeholder: "0.1.17"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. Screenshots or a short video help for visual problems.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where and how
+      description: The chapter or scene, what you were doing, and whether it happens again if you repeat it.
+      placeholder: |
+        Chapter 2, right after the cutscene on the bridge. Happens every time I load that checkpoint.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics report
+      description: |
+        Open the **Haze Recomp diagnostics** Start menu shortcut (or run `HazeLauncher.exe --diagnostics`), choose the session where the problem happened, and drag the `haze-diagnostics-….zip` here. It works after a crash too. Nothing is uploaded until you attach it.
+    validations:
+      required: true
+  - type: dropdown
+    id: input
+    attributes:
+      label: Controls
+      options:
+        - Keyboard and mouse
+        - Controller
+        - Both
+        - Not relevant
