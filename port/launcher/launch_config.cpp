@@ -138,20 +138,22 @@ Plan resolve(const fs::path& launcher,const Options& options,const Values& inher
         source=L"built-in default"; return std::wstring{};
     };
     auto path=[&](const wchar_t* key,const wchar_t* variable,const fs::path& fallback,const fs::path& base) {
-        auto text=value(key,variable); return text.empty() ? fallback : absolute_or(text,base,fallback);
+        // Built-in fallbacks join '/'-separated parts; show them with Windows separators.
+        auto text=value(key,variable); auto result=text.empty() ? fallback : absolute_or(text,base,fallback);
+        return result.make_preferred();
     };
     p.root=path(L"InstallRoot",L"HAZE_INSTALL_ROOT",folder,folder);
     p.shared=path(L"SharedRoot",L"HAZE_SHARED_ROOT",p.root,p.root);
     p.executable=path(L"Executable",L"HAZE_EXECUTABLE",folder/L"HazeRecomp.exe",p.root);
-    p.disc=path(L"DiscDirectory",L"PS3_VFS_ROOT",p.shared/L"game/disc",p.root); p.elf=p.disc/L"PS3_GAME/USRDIR/EBOOT.ELF";
+    p.disc=path(L"DiscDirectory",L"PS3_VFS_ROOT",p.shared/L"game/disc",p.root); p.elf=(p.disc/L"PS3_GAME/USRDIR/EBOOT.ELF").make_preferred();
     p.firmware=firmware_root(path(L"Firmware",L"PS3_DEV_FLASH",p.shared/L"local/tools/rpcs3/dev_flash",p.root));
     p.saves=path(L"Savedata",L"PS3_SAVEDATA_ROOT",p.root/L"local/state/savedata",p.root);
     p.cache=path(L"ShaderCache",L"RSX_SHADER_CACHE_DIR",p.root/L"local/cache/rsx-shaders",p.root);
     p.sessions=path(L"Sessions",L"HAZE_SESSION_ROOT",p.root/L"local/sessions",p.root);
     p.input=path(L"InputConfig",L"HAZE_INPUT_CONFIG",p.root/L"config/input.ini",p.root);
     auto graphics=value(L"GraphicsConfig",L"HAZE_GRAPHICS_CONFIG");
-    if (!graphics.empty()) p.graphics=absolute_or(graphics,p.root,{});
-    else { std::error_code ec; auto candidate=p.root/L"config/graphics.ini"; if (fs::is_regular_file(candidate,ec)) p.graphics=candidate; }
+    if (!graphics.empty()) p.graphics=absolute_or(graphics,p.root,{}).make_preferred();
+    else { std::error_code ec; auto candidate=p.root/L"config/graphics.ini"; if (fs::is_regular_file(candidate,ec)) p.graphics=candidate.make_preferred(); }
     p.mode=value(L"InputMode",L"HAZE_INPUT"); if (p.mode.empty()) p.mode=L"auto";
     std::transform(p.mode.begin(),p.mode.end(),p.mode.begin(),[](wchar_t c){return c>=L'A' && c<=L'Z' ? c+32 : c;});
     if (p.mode==L"keyboardmouse") p.mode=L"keyboard";
@@ -204,14 +206,14 @@ std::wstring validate(const Plan& p,std::wstring& repair_key) {
         repair_key=L"Executable"; return L"The selected file is not a usable 64-bit Windows executable. Rebuild or choose HazeRecomp.exe.\n\n"+p.executable.wstring();
     }
     if (!fs::is_regular_file(p.elf,ec)) { repair_key=L"DiscDirectory"; return L"Haze disc files have not been prepared. Run the Haze installer with your decrypted USA disc ISO, or choose an already prepared disc folder containing PS3_GAME.\n\n"+p.elf.wstring(); }
-    if (!fs::is_regular_file(p.disc/L"PS3_GAME/PARAM.SFO",ec)) { repair_key=L"DiscDirectory"; return L"The disc folder is incomplete: PS3_GAME/PARAM.SFO is missing."; }
+    if (!fs::is_regular_file(p.disc/L"PS3_GAME/PARAM.SFO",ec)) { repair_key=L"DiscDirectory"; return L"The disc folder is incomplete: PS3_GAME\\PARAM.SFO is missing."; }
     if (!fs::is_regular_file(p.firmware/L"sys/external/flashMP3.pic",ec)) {
         repair_key=L"Firmware";
         return L"PS3 firmware has not been prepared. Run the Haze installer again; it downloads and installs the firmware. "
             L"If you built from source, install the firmware in RPCS3 first (File > Install Firmware, with Sony's PS3UPDAT.PUP), "
-            L"then choose RPCS3's folder or the dev_flash folder inside it.\n\nNot found: "+(p.firmware/L"sys/external/flashMP3.pic").wstring();
+            L"then choose RPCS3's folder or the dev_flash folder inside it.\n\nNot found: "+(p.firmware/L"sys/external/flashMP3.pic").make_preferred().wstring();
     }
-    if (!fs::is_regular_file(p.input,ec)) return L"The input configuration is missing. Reinstall config/input.ini or configure InputConfig in launcher.ini.\n\n"+p.input.wstring();
+    if (!fs::is_regular_file(p.input,ec)) return L"The input configuration is missing. Reinstall config\\input.ini or configure InputConfig in launcher.ini.\n\n"+p.input.wstring();
     if (!p.graphics.empty() && !fs::is_regular_file(p.graphics,ec)) return L"The configured graphics INI is missing. Correct GraphicsConfig in launcher.ini.\n\n"+p.graphics.wstring();
     return {};
 }

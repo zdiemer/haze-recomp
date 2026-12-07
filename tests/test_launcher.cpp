@@ -39,6 +39,9 @@ int wmain(int argc,wchar_t** argv) {
     assert(validate(plan,repair).empty() && plan.root==root && plan.shared==root/L"shared assets");
     assert(plan.saves==root/L"local/state/savedata" && plan.cache==root/L"local/cache/rsx-shaders");
     assert(plan.input==root/L"config/input.ini" && plan.graphics==root/L"config/graphics.ini" && plan.mode==L"auto");
+    // Built-in locations show with Windows separators (launcher.log, error dialogs).
+    for (const auto* shown:{&plan.saves,&plan.cache,&plan.sessions,&plan.input,&plan.graphics,&plan.disc,&plan.elf,&plan.firmware})
+        assert(shown->wstring().find(L'/',root.wstring().size())==std::wstring::npos);
     assert(plan.environment.at(L"HAZE_LAUNCHER_PATH")==module.wstring());
     {
         int count=0; const auto text=L"launcher "+plan.steam_arguments;
