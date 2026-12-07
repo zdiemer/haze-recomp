@@ -1,19 +1,26 @@
-Haze Recomp 0.1.17 for Windows x64
+Haze Recomp 0.1.18 for Windows x64
 
-Keyboard and mouse fix for 0.1.15 and 0.1.16.
+Installation and install-folder fixes.
 
 Fixes:
-- With the default 30 FPS frame limit, the game window handled its input only
-  about every 8 seconds. Windows showed "Not Responding", mouselook and clicks
-  did not work, keys could act as still held after Alt+Tab, and Quit to
-  Desktop could not be used. The window now handles input every frame.
-- The installer only offers "Keep my existing prepared game and firmware" when
-  the chosen folder already has an installation; a new folder installs from
-  the ISO.
+- Setup works in folders whose names contain [ or ], such as
+  "D:\[Games]\Haze". These failed with "Unable to find the specified file".
+- Disc images whose EBOOT.BIN is already decrypted are accepted (the
+  executable is still checked against the supported game). For any other
+  EBOOT.BIN that cannot be decrypted, setup.log now records its size, SHA-256
+  and header, and the message says it is neither the original nor a
+  re-signed copy.
+- Install folders with non-English letters (for example "José" or Japanese
+  names) work. The game crashed at startup or could not find its files.
+- Install folder paths of up to 153 characters work. Longer folders are
+  refused before installing, with a message, instead of failing partway.
+- Setup keeps only the two firmware audio decoders the game uses instead of
+  a full RPCS3 and firmware copy, saving several hundred MB.
+- The launcher shows paths with Windows separators throughout.
+- The README and new issue forms say which logs to attach to a report.
 
-0.1.16 changes (installer messages and cleanup, field of view, render scale,
-aspect ratio, GPU selection, screenshots, save backups, audio device recovery
-and shorter first-launch shader stalls) are included.
+0.1.17 changes (keyboard and mouse responsiveness at the default frame limit,
+installer keep-existing option) and 0.1.16 changes are included.
 
 The hosted release build has not received an interactive gameplay run or a
 fresh Windows installation acceptance test before publication.
