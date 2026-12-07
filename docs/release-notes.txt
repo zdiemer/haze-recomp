@@ -1,42 +1,19 @@
-Haze Recomp 0.1.16 for Windows x64
+Haze Recomp 0.1.17 for Windows x64
 
-Installer fixes, new graphics options and stability fixes.
-
-Installation:
-- When installation fails, the message now says why instead of only pointing
-  to the logs. Logs are in %LOCALAPPDATA%\Haze Recomp\InstallerLogs.
-- A failed attempt removes the files it prepared, so retrying no longer adds
-  several GB each time. Leftovers from earlier failed attempts are removed.
-- Disc images of the supported USA release with a re-signed EBOOT.BIN are
-  accepted; the decrypted game executable is what setup checks.
-- The launcher accepts RPCS3's folder (or sys inside dev_flash) when asked for
-  the firmware location, and explains where the firmware comes from.
-
-New options:
-- Field of view: Original (60 degrees) or 65-90, applied live. The weapon and
-  visor keep the game's look.
-- Render scale: 50-200% of the render resolution.
-- Aspect ratio: the 16:9 image keeps its proportions in any window shape, or
-  stretches to fill it.
-- GPU selection, automatic render resolution that fits the GPU's memory, and
-  variable refresh (tearing) for windowed and borderless when vsync is off.
-- Screenshot action (F12 by default, rebindable) that saves a PNG to
-  Pictures\Haze Recomp.
+Keyboard and mouse fix for 0.1.15 and 0.1.16.
 
 Fixes:
-- Menus could crash the game after idling at the title screen for a while;
-  finished threads are now freed.
-- Saves are written to a copy and swapped in whole; the previous save is kept
-  as a .bak backup and restored automatically if the latest is damaged.
-- Sound returns after the output device changes or disappears.
-- Streamed textures show at full resolution as soon as they load, instead of
-  fading in over several seconds.
-- First-launch shader compile stalls are much shorter: shaders compile in
-  parallel ahead of the draws that need them.
-- Campaign opens on Start New Campaign when there is no checkpoint; the
-  Multiplayer menu's highlight is fixed; menu labels are tidied.
-- The game starts on the primary monitor when the saved one is missing.
-- More SPU jobs run as native code (images 32, 41 and 42).
+- With the default 30 FPS frame limit, the game window handled its input only
+  about every 8 seconds. Windows showed "Not Responding", mouselook and clicks
+  did not work, keys could act as still held after Alt+Tab, and Quit to
+  Desktop could not be used. The window now handles input every frame.
+- The installer only offers "Keep my existing prepared game and firmware" when
+  the chosen folder already has an installation; a new folder installs from
+  the ISO.
+
+0.1.16 changes (installer messages and cleanup, field of view, render scale,
+aspect ratio, GPU selection, screenshots, save backups, audio device recovery
+and shorter first-launch shader stalls) are included.
 
 The hosted release build has not received an interactive gameplay run or a
 fresh Windows installation acceptance test before publication.
