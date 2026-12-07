@@ -1,5 +1,6 @@
 """Exercise the shipped PowerShell validators and helper exit/timeout handling."""
 from pathlib import Path
+import os
 import struct
 import subprocess
 import tempfile
@@ -122,18 +123,21 @@ class Setup(unittest.TestCase):
         (install / 'launcher.ini').write_text(f'[Launcher]\nDiscDirectory={data / names[0] / "disc"}\n')
         (self.path / 'game.iso').write_bytes(b'iso fixture')
         (self.path / 'bad.pup').write_bytes(b'NOTAPUP!' + bytes(32))
+        local = self.path / 'local app data'
         logs = self.path / 'logs'
         error = logs / 'setup-error.txt'
         logs.mkdir()
         result = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'scripts/setup.ps1'),
                                  '-Iso', str(self.path / 'game.iso'), '-Firmware', str(self.path / 'bad.pup'),
                                  '-InstallDirectory', str(install), '-NoGui', '-LogDirectory', str(logs), '-ErrorFile', str(error)],
-                                capture_output=True, text=True, timeout=60)
+                                capture_output=True, text=True, timeout=60, env=dict(os.environ, LOCALAPPDATA=str(local)))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('Invalid firmware', error.read_text())
         # The stale failed attempt and this attempt are gone; the configured one stays.
         self.assertEqual([p.name for p in data.iterdir()], [names[0]])
         self.assertIn('Removed 1 incomplete earlier setup attempt', result.stdout)
+        # RPCS3's work folder is removed on failure too.
+        self.assertEqual(list((local / 'Haze Recomp/work').iterdir()), [])
 
     def test_download_hash_checked_before_promotion(self):
         import hashlib
@@ -180,6 +184,42 @@ class Setup(unittest.TestCase):
         result = self.run_ps("if (Copy-HazeDecryptedEboot '.') { throw 'copied a SELF' }")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((usrdir / 'EBOOT.ELF').exists())
+
+
+    def test_data_path_length_limit(self):
+        # 169 + the 90-character deepest prepared file = 259, the Windows limit.
+        ok = 'C:\\' + 'a' * 166
+        self.assertEqual(len(ok), 169)
+        result = self.run_ps(f"Assert-HazeDataPathLength '{ok}'; Assert-HazeDataPathLength '{ok}\\'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_ps(f"Assert-HazeDataPathLength '{ok}a'")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('too long for Windows', result.stderr)
+
+    def test_setup_work_folder_lifecycle(self):
+        local = self.path / 'local app data'
+        base = local / 'Haze Recomp/work'
+        stale, recent, other = base / 'hz-0000000a', base / 'hz-0000000b', base / 'keep-me'
+        for folder in (stale, recent, other):
+            folder.mkdir(parents=True)
+        attempt = self.path / 'attempt'
+        attempt.mkdir()
+        result = self.run_ps(
+            f"$env:LOCALAPPDATA = '{local}'\n"
+            f"(Get-Item -LiteralPath '{stale}').LastWriteTimeUtc = [DateTime]::UtcNow.AddHours(-13)\n"
+            "$work = New-HazeSetupWork\n"
+            "New-Item -ItemType Directory -Path \"$work/rpcs3/portable/log\" | Out-Null\n"
+            "Set-Content -LiteralPath \"$work/rpcs3/portable/log/RPCS3.log\" -Value 'rpcs3 log'\n"
+            "$work\n"
+            f"Close-HazeSetupWork $work '{attempt}'\n"
+            "if (Test-Path -LiteralPath $work) { throw 'work folder left behind' }\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        work = Path(result.stdout.strip().splitlines()[-1])
+        self.assertEqual(work.parent, base)
+        self.assertRegex(work.name, r'^hz-[0-9a-f]{8}$')
+        self.assertFalse(stale.exists())
+        self.assertTrue(recent.exists() and other.exists())
+        self.assertEqual((attempt / 'RPCS3.log').read_text().strip(), 'rpcs3 log')
 
 
 if __name__ == '__main__':

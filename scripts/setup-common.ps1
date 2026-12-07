@@ -125,6 +125,44 @@ function Assert-HazeElf([string]$Path) {
         throw "The disc's game executable is not the supported one (decrypted SHA-256 $hash). Use an unmodified Haze USA disc image (BLUS30094) without game updates or patches."
     }
 }
+# Windows paths (without long-path support) stop at 259 characters. The
+# deepest prepared file is the disc's
+# setup-<32 hex>\disc\PS3_GAME\USRDIR\pak\cell\sound_spanish.pak.00 under the
+# data folder, 90 characters including the separator. Refuse a data folder
+# that would push it past the limit before downloading anything.
+$HazeDeepestDataFile = 90
+function Assert-HazeDataPathLength([string]$Data) {
+    $length = $Data.TrimEnd('\').Length + $HazeDeepestDataFile
+    if ($length -gt 259) {
+        throw "The install folder's path is too long for Windows: game files would need paths of $length characters, more than the 259 allowed. Choose a shorter install folder, for example C:\Games\Haze Recomp."
+    }
+}
+# RPCS3's working copy goes in %LOCALAPPDATA%\Haze Recomp\work\hz-<8 hex>.
+# Work folders left by an interrupted setup are removed after 12 hours.
+function New-HazeSetupWork {
+    $local = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath('LocalApplicationData') }
+    $base = Join-Path $local 'Haze Recomp\work'
+    New-Item -ItemType Directory -Path $base -Force | Out-Null
+    foreach ($folder in Get-ChildItem -LiteralPath $base -Directory -Force) {
+        if ($folder.Name -notmatch '^hz-[0-9a-f]{8}$') { continue }
+        if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        if ($folder.LastWriteTimeUtc -gt [DateTime]::UtcNow.AddHours(-12)) { continue }
+        try { Remove-Item -LiteralPath $folder.FullName -Recurse -Force } catch { }
+    }
+    $work = Join-Path $base ('hz-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path $work | Out-Null
+    return $work
+}
+# Keep RPCS3's log with the attempt's other logs, then delete the work folder.
+function Close-HazeSetupWork([string]$Work, [string]$Attempt) {
+    if (-not $Work -or -not (Test-Path -LiteralPath $Work -PathType Container)) { return }
+    $log = Join-Path $Work 'rpcs3\portable\log\RPCS3.log'
+    if ($Attempt -and (Test-Path -LiteralPath $Attempt -PathType Container) -and (Test-Path -LiteralPath $log -PathType Leaf)) {
+        Copy-Item -LiteralPath $log -Destination (Join-Path $Attempt 'RPCS3.log') -Force
+    }
+    if ((Get-Item -LiteralPath $Work -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
+    Remove-Item -LiteralPath $Work -Recurse -Force
+}
 # Setup attempts live in setup-<32 hex digits> folders directly under the
 # data folder. Remove every one except those listed. Folders are matched by
 # name, not full path, so short (8.3) and long spellings of the same folder

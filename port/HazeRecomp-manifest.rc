@@ -1,0 +1,4 @@
+// The game's application manifest (UTF-8 paths, long paths). The linker's
+// default manifest is disabled (/MANIFEST:NO) so this is the only one.
+#include <winuser.h>
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "HazeRecomp.manifest"

@@ -21,6 +21,7 @@ try {
     if (-not $DataDirectory) { $DataDirectory = Join-Path $install 'local/user-data' }
     $data = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataDirectory)
     if ($data -match '[\r\n]') { throw 'The data path must not contain a newline.' }
+    Assert-HazeDataPathLength $data
     $config = Join-Path $install 'launcher.ini'
     # Earlier attempts that failed before this cleanup existed left their
     # prepared disc, RPCS3 and firmware behind (several GB each). Keep only the
@@ -29,6 +30,12 @@ try {
     if ($stale) { Write-Output "Removed $stale incomplete earlier setup attempt(s)." }
     $attempt = Join-Path $data ('setup-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $attempt -Force | Out-Null
+    # RPCS3 works in a short per-user folder (%LOCALAPPDATA%\Haze Recomp\work),
+    # never inside the install folder: its firmware tree nests ~90 characters
+    # deep, it crashes on paths with characters outside the system code page
+    # (for example Japanese on English Windows), and it refuses to run from
+    # %TEMP%. Its inputs are copied in; only its outputs are copied back.
+    $work = New-HazeSetupWork
     if (-not $Firmware) {
         if (-not $DownloadFirmware -and -not $NoGui) {
             Add-Type -AssemblyName System.Windows.Forms
@@ -38,7 +45,7 @@ try {
         }
         if ($DownloadFirmware) {
             $lock = Get-Content -LiteralPath "$root/tools/firmware.json" -Raw | ConvertFrom-Json
-            $Firmware = Join-Path $attempt 'PS3UPDAT.PUP'
+            $Firmware = Join-Path $work 'PS3UPDAT.PUP'
             Write-Output "Downloading PS3 firmware $($lock.version) from Sony..."
             # Sony's HTTPS support page links this HTTP CDN URL. The release
             # pins SHA-256; reject errors/tampering before running the helper.
@@ -53,11 +60,11 @@ try {
     if ($read -ne 8 -or [Text.Encoding]::ASCII.GetString($magic) -ne 'SCEUF' + [char]0 + [char]0 + [char]0) { throw 'Invalid firmware: choose a PS3 PS3UPDAT.PUP file.' }
     $tools = Join-Path $root 'tools'
     $sevenZip = Join-Path $tools '7zip/7z.exe'
-    $rpcs3 = Join-Path $attempt 'rpcs3'
+    $rpcs3 = Join-Path $work 'rpcs3'
     if (-not (Test-Path -LiteralPath $sevenZip)) { throw 'Bundled 7-Zip is missing. Reinstall or re-extract the complete release ZIP.' }
     Write-Output 'Downloading the verified setup helper from RPCS3...'
     $helper = (Get-Content -LiteralPath "$tools/release-tools.json" -Raw | ConvertFrom-Json).rpcs3
-    $helperArchive = Join-Path $attempt 'rpcs3.7z'
+    $helperArchive = Join-Path $work 'rpcs3.7z'
     Receive-HazeDownload $helper.url $helper.sha256 $helperArchive
     Invoke-HazeHelper $sevenZip @('x',$helperArchive,"-o$rpcs3",'-y','-bsp0') $attempt "$attempt/helper-extract"
     if (-not (Test-Path -LiteralPath "$rpcs3/rpcs3.exe")) { throw 'RPCS3 download did not contain its executable.' }
@@ -67,7 +74,8 @@ try {
     $env:RPCS3_CONFIG_DIR = "$rpcs3/portable"
     # Override inherited RPCS3_CONFIG_DIR and any installed RPCS3 configuration.
     New-Item -ItemType Directory -Path "$rpcs3/portable/log" -Force | Out-Null
-    $flash = Join-Path $rpcs3 'portable\dev_flash'
+    $installed = Join-Path $rpcs3 'portable\dev_flash'
+    $flash = Join-Path $attempt 'dev_flash'
     $disc = Join-Path $attempt 'disc'
     Write-Output 'Extracting disc files...'
     Invoke-HazeHelper $sevenZip @('x','-tIso',$Iso,'PS3_GAME/*',"-o$disc",'-y','-bsp0') $attempt "$attempt/extract" 1800
@@ -79,24 +87,39 @@ try {
     if (Copy-HazeDecryptedEboot $disc) { Write-Output 'EBOOT.BIN is already decrypted; checking it directly.' }
     else {
         Write-Output 'Decrypting the supported executable...'
-        Invoke-HazeHelper "$rpcs3/rpcs3.exe" @('--decrypt',"$disc/PS3_GAME/USRDIR/EBOOT.BIN",'--stdout','--stderr') $rpcs3 "$attempt/decrypt"
+        $encrypted = Join-Path $work 'EBOOT.BIN'
+        Copy-Item -LiteralPath (Join-Path $disc 'PS3_GAME\USRDIR\EBOOT.BIN') -Destination $encrypted -Force
+        Invoke-HazeHelper "$rpcs3/rpcs3.exe" @('--decrypt',$encrypted,'--stdout','--stderr') $rpcs3 "$attempt/decrypt"
+        if (Test-Path -LiteralPath (Join-Path $work 'EBOOT.ELF') -PathType Leaf) {
+            Copy-Item -LiteralPath (Join-Path $work 'EBOOT.ELF') -Destination (Join-Path $disc 'PS3_GAME\USRDIR\EBOOT.ELF') -Force
+        }
     }
     Assert-HazeElf "$disc/PS3_GAME/USRDIR/EBOOT.ELF"
     Write-Output 'Installing user-supplied firmware...'
     # This pinned RPCS3 build can fail-fast during headless shutdown *after*
     # successful extraction. Accept that one status only with exact decoder
     # hashes below; missing, corrupt and unsupported firmware still fail closed.
-    Invoke-HazeHelper "$rpcs3/rpcs3.exe" @('--headless','--installfw',$Firmware,'--stdout','--stderr') $rpcs3 "$attempt/firmware" 600 @(0,-1073740791)
+    # Only the two decoders the game reads are kept from the installed firmware.
+    $pup = Join-Path $work 'PS3UPDAT.PUP'
+    if ($Firmware -ne $pup) { Copy-Item -LiteralPath $Firmware -Destination $pup -Force }
+    Invoke-HazeHelper "$rpcs3/rpcs3.exe" @('--headless','--installfw',$pup,'--stdout','--stderr') $rpcs3 "$attempt/firmware" 600 @(0,-1073740791)
     $decoders = @{
         'flashATRAC.pic' = '1edf54e1323dd736b71958ca56307d536dedc7c05ccb0dd3b2a3be1af5b50e30'
         'flashMP3.pic' = 'adbd993483a41f53c994e080665fb5fbf36af783956d0e4ded30057b8b4e894a'
     }
+    $external = Join-Path $flash 'sys\external'
+    New-Item -ItemType Directory -Path $external -Force | Out-Null
     foreach ($file in $decoders.Keys) {
-        if (-not (Test-Path -LiteralPath "$flash/sys/external/$file" -PathType Leaf) -or
-            (Get-FileHash -LiteralPath "$flash/sys/external/$file").Hash -ne $decoders[$file]) {
+        $source = Join-Path $installed "sys\external\$file"
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $source).Hash -ne $decoders[$file]) {
             throw "Unsupported or incomplete firmware decoder: $file. Use the supported Sony download. See $attempt/firmware.*.log"
         }
+        Copy-Item -LiteralPath $source -Destination (Join-Path $external $file)
+        if ((Get-FileHash -LiteralPath (Join-Path $external $file)).Hash -ne $decoders[$file]) { throw "Could not copy firmware decoder $file." }
     }
+    Close-HazeSetupWork $work $attempt
+    $work = $null
     # Configuration is switched only after all preparation succeeds. Existing
     # saves and customized launcher settings are retained by the INI API.
     Add-Type @'
@@ -126,6 +149,7 @@ public static class HazeSetupIni {
     if ($ErrorFile) { try { [IO.File]::WriteAllText($ErrorFile, $failure.Exception.Message) } catch { } }
     # Keep the logs, drop this attempt's prepared files so a retry does not
     # accumulate copies; never remove the folder the configuration uses.
+    if ($work) { try { Close-HazeSetupWork $work $attempt } catch { Write-Error "Could not remove $work : $($_.Exception.Message)" -ErrorAction Continue } }
     if ($attempt -and (Test-Path -LiteralPath $attempt)) {
         try {
             Save-HazeSetupLogs $attempt $LogDirectory

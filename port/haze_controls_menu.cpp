@@ -49,10 +49,10 @@ void choose(int choice) {
     if (stage==Stage::Mapping) {
         const auto id=capture_id; close_capture();
         if (choice==1) { edited[id].clear(); return; }
-        char file[MAX_PATH]{};
+        char file[4096]{};
         OPENFILENAMEA open{}; open.lStructSize=sizeof(open); open.hwndOwner=GetActiveWindow();
         open.lpstrFilter="SDL mapping files\0*.txt;*.db\0All files\0*.*\0";
-        open.lpstrFile=file; open.nMaxFile=MAX_PATH; open.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+        open.lpstrFile=file; open.nMaxFile=sizeof(file); open.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
         if (GetOpenFileNameA(&open)) edited[id]=file;
         return;
     }
