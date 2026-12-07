@@ -45,5 +45,13 @@ int main() {
     assert(!parse_input("10:0x8;5:0x4000",commands) && commands.size()==1); // out of order
     commands.clear();
     assert(!parse_input("x:0x8",commands) && commands.empty());
+
+    std::vector<long long> frames;
+    assert(parse_frames("600,900,1140",frames) && frames.size()==3 && frames[2]==1140);
+    frames.clear(); assert(!parse_frames("900,600",frames));
+    frames.clear(); assert(!parse_frames("600,,900",frames));
+    frames.clear(); assert(!parse_frames("-1",frames));
+    frames.clear(); assert(!parse_frames("",frames));
+    frames.clear(); assert(!parse_frames("12x",frames));
     return 0;
 }

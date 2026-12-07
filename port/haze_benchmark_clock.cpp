@@ -40,12 +40,17 @@
 // HAZE_BENCHMARK_MEMHASH=<path>: hash every committed guest page at gameplay
 //   boundaries 0..8, to locate the first diverging state between two runs.
 // HAZE_BENCHMARK_KEEP_HISTORY=1: skip the gameplay-start frame-tick reset.
+// HAZE_BENCHMARK_SCREENSHOTS=<frame>,<frame>...: request a screenshot (saved
+//   to HAZE_SCREENSHOT_DIR) at these gameplay boundaries, for scene visual
+//   checks. With HAZE_BENCHMARK_SYNC_GPU=1 the earlier frames are drained, so
+//   the capture is the present that follows the boundary.
 #ifdef _WIN32
 extern "C" void ps3_hle_register_ctx(uint32_t,const char*,void(*)(ppu_context*));
 extern "C" uint32_t cellGcm_flip_request_count(void);
 extern "C" int cellGcm_fifo_has_queued_work(void);
 extern "C" void haze_fingerprint_trace_from(uint32_t flips);
 extern "C" uint8_t* vm_base;
+extern "C" void haze_screenshot_request(void);
 
 namespace {
 constexpr uint32_t system_time_nid=0x8461E528u;
@@ -79,6 +84,8 @@ struct Clock {
     std::atomic<bool> dumped{false};
     std::vector<haze_benchmark::Command> commands;
     size_t next_command=0;
+    std::vector<long long> screenshots;
+    size_t next_screenshot=0;
     const char* pad_file=nullptr;
     const char* memhash=nullptr;
     bool sync_gpu=false;
@@ -113,6 +120,11 @@ struct Clock {
         if (const char* input=std::getenv("HAZE_BENCHMARK_INPUT"); input && pad_file &&
             !haze_benchmark::parse_input(input,commands))
             std::fprintf(stderr,"[benchmark-clock] HAZE_BENCHMARK_INPUT stops after %zu commands\n",commands.size());
+        if (const char* shots=std::getenv("HAZE_BENCHMARK_SCREENSHOTS"); shots && *shots &&
+            !haze_benchmark::parse_frames(shots,screenshots)) {
+            screenshots.clear();
+            std::fprintf(stderr,"[benchmark-clock] ignoring invalid HAZE_BENCHMARK_SCREENSHOTS\n");
+        }
         memhash=std::getenv("HAZE_BENCHMARK_MEMHASH");
         sync_gpu=std::getenv("HAZE_BENCHMARK_SYNC_GPU")!=nullptr;
         std::fprintf(stderr,"[benchmark-clock] step_us=%llu escape_us=%llu gameplay_escape_us=%llu "
@@ -210,6 +222,11 @@ struct Clock {
         if (sync_gpu && gameplay_frame>=0) {
             const ULONGLONG deadline=GetTickCount64()+1000;
             while (cellGcm_fifo_has_queued_work() && GetTickCount64()<deadline) SwitchToThread();
+        }
+        if (next_screenshot<screenshots.size() && gameplay_frame==screenshots[next_screenshot]) {
+            haze_screenshot_request();
+            std::fprintf(stderr,"[benchmark-screenshot] gameplay=%lld\n",gameplay_frame);
+            ++next_screenshot;
         }
         if (gameplay_frame==0) {
             // The frame submitted after this boundary carries the next flip count.

@@ -88,7 +88,8 @@ struct CameraBenchmark {
         const bool timeline=haze_benchmark_clock_sweep(requested,timeline_seconds);
         if (requested!=token) {
             token=requested; origin=sample_qpc;
-            std::fprintf(stderr,"[benchmark-camera-mode] token=%u qpc=%lld period_s=4 amplitude_deg=30\n",token,sample_qpc);
+            std::fprintf(stderr,"[benchmark-camera-mode] token=%u qpc=%lld period_s=4 amplitude_deg=30 axis=%s\n",
+                token,sample_qpc,pitch_sweep() ? "pitch" : "yaw");
         }
         if (!token) return false;
         const double yaw=read_float(motor+0xb0), base=read_float(motor+0xb4);
@@ -107,13 +108,23 @@ struct CameraBenchmark {
         }
         constexpr double pi=3.14159265358979323846;
         const double seconds=timeline ? timeline_seconds : double(sample_qpc-origin)/frequency;
-        wanted_yaw=anchor_yaw+(pi/6)*std::sin(seconds*(2*pi/4));
-        wanted_pitch=std::clamp(anchor_pitch,double(lower),double(upper));
+        // HAZE_BENCHMARK_SWEEP_AXIS=pitch tilts instead of turning, within the
+        // game's pitch limits (shadow and depth checks while looking up/down).
+        const double swing=(pi/6)*std::sin(seconds*(2*pi/4));
+        wanted_yaw=anchor_yaw+(pitch_sweep() ? 0.0 : swing);
+        wanted_pitch=std::clamp(anchor_pitch+(pitch_sweep() ? swing : 0.0),double(lower),double(upper));
         write_float(motor+0xb0,static_cast<float>(std::remainder(wanted_yaw-base,2*pi)));
         write_float(motor+0xac,static_cast<float>(wanted_pitch));
         vm_write32(motor+0x14,0); vm_write32(motor+0x18,0);
         vm_write32(motor+0xc8,0); vm_write32(motor+0xcc,0);
         return true;
+    }
+    static bool pitch_sweep() {
+        static const bool pitch=[] {
+            const char* axis=std::getenv("HAZE_BENCHMARK_SWEEP_AXIS");
+            return axis && !std::strcmp(axis,"pitch");
+        }();
+        return pitch;
     }
     void audit(uint32_t motor) {
         const Sample sample={

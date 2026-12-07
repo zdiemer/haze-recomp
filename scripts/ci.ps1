@@ -38,7 +38,7 @@ try {
         } finally { $ErrorActionPreference = 'Stop' }
         if ($code -ne 0) { throw "CI failed: $name" }
     }
-    foreach ($test in @('test_sdk_pin.py', 'test_thread_priority.py', 'test_setup.py', 'test_release.py', 'test_release_pipeline.py', 'test_browser_cpu.py', 'test_script_commands.py', 'test_benchmark_scenes.py', 'test_img41_native.py', 'test_img40_native.py', 'test_img42_native.py', 'test_img32_particles_patch.py', 'test_spu_region.py', 'test_ppu_cr_locals.py', 'test_job0_simd.py', 'test_stack_saves.py')) {
+    foreach ($test in @('test_sdk_pin.py', 'test_thread_priority.py', 'test_setup.py', 'test_release.py', 'test_release_pipeline.py', 'test_browser_cpu.py', 'test_script_commands.py', 'test_benchmark_scenes.py', 'test_img41_native.py', 'test_img40_native.py', 'test_img42_native.py', 'test_img32_particles_patch.py', 'test_spu_region.py', 'test_ppu_cr_locals.py', 'test_job0_simd.py', 'test_stack_saves.py', 'test_visual_check.py', 'test_game_clock.py')) {
         try {
             $ErrorActionPreference = 'Continue'
             & $Python "$root/tests/$test" 2>&1 | Tee-Object -FilePath "$root/local/ci/$test.log"
