@@ -11,6 +11,10 @@
    start **Haze Recomp** from the Start menu.
 
 The default installation folder is `%LOCALAPPDATA%\Programs\Haze Recomp`.
+Any folder name works, including spaces, brackets and non-English letters, but
+its full path can be at most 153 characters: the game's deepest file sits 106
+characters below it, and Windows limits paths to 259. The installer refuses a
+longer folder before installing anything.
 No separate RPCS3, 7-Zip, Python, compiler or .NET SDK installation is required.
 The installer uses Windows' included .NET Framework and PowerShell. It needs
 internet access during preparation and at least 12 GB free. Windows x64, SSE4.1

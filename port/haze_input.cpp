@@ -48,7 +48,9 @@ std::atomic<unsigned> quit_pause_polls{0};
 std::atomic<bool> menu_pop{true};
 std::atomic<HazeInputFamily> last_family{HazeInputFamily::Keyboard};
 std::atomic<unsigned> rumble_request{0};
-char config_path[MAX_PATH]{};
+// Paths are UTF-8 (the manifest sets the process code page) and may exceed
+// MAX_PATH bytes: non-ASCII characters take up to three bytes each.
+char config_path[4096]{};
 ULONGLONG next_input_update=0, next_config_check=0;
 FILETIME config_time{};
 double sensitivity = 0.10;
@@ -594,10 +596,10 @@ void haze_input_initialize() {
     cellSail_set_host_playback_callback(playback,nullptr);
     cellPad_set_host_input_callback(poll,nullptr);
     const char* config=getenv("HAZE_INPUT_CONFIG");
-    GetFullPathNameA(config && *config ? config : "config/input.ini",MAX_PATH,config_path,nullptr);
+    GetFullPathNameA(config && *config ? config : "config/input.ini",sizeof(config_path),config_path,nullptr);
     if ((!config || !*config) && GetFileAttributesA(config_path)==INVALID_FILE_ATTRIBUTES) {
-        char executable[MAX_PATH]{};
-        GetModuleFileNameA(nullptr,executable,MAX_PATH);
+        char executable[4096]{};
+        GetModuleFileNameA(nullptr,executable,sizeof(executable));
         if (const char* slash=std::strrchr(executable,'\\'))
             snprintf(config_path,sizeof(config_path),"%.*s\\config\\input.ini",int(slash-executable),executable);
     }

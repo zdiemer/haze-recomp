@@ -846,6 +846,16 @@ include(windows-icon.cmake)
 haze_local_icon(${PROJECT_NAME})
 include(windows-version.cmake)
 haze_version_resource(${PROJECT_NAME} "Haze Recomp")
+if(WIN32)
+    # UTF-8 process code page and long-path awareness, so install folders with
+    # non-ASCII names work (without it a folder named "José" crashed at
+    # startup and a Japanese-named one could not find EBOOT.ELF).
+    enable_language(RC)
+    target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/HazeRecomp-manifest.rc")
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/HazeRecomp-manifest.rc" PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/HazeRecomp.manifest")
+    target_link_options(${PROJECT_NAME} PRIVATE /MANIFEST:NO)
+endif()
 
 target_include_directories(${PROJECT_NAME} PRIVATE
     "${RECOMP_DIR}"                            # the generated ppu_recomp.h

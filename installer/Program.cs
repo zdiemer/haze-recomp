@@ -121,6 +121,14 @@ internal sealed class Installer : Form
         existingInstall = existing;
     }
 
+    // Setup prepares the game under <install>\local\user-data; its deepest file
+    // is 90 characters below that (Assert-HazeDataPathLength in
+    // setup-common.ps1). Windows paths without long-path support end at 259.
+    internal const int MaxInstallPath = 259 - 90 - 16;
+    internal static bool TooLong(string target) { return target.TrimEnd('\\').Length > MaxInstallPath; }
+    internal static readonly string TooLongMessage = "This install folder's path is too long for Windows (game files would exceed the 259-character path limit). " +
+        "Choose a folder whose path is at most " + MaxInstallPath + " characters, for example C:\\Games\\Haze Recomp.";
+
     static string Quote(string value)
     {
         if (value.IndexOf('"') >= 0 || value.IndexOf('\r') >= 0 || value.IndexOf('\n') >= 0)
@@ -169,6 +177,7 @@ internal sealed class Installer : Form
         try {
             target = Path.GetFullPath(destination.Text);
             if (target.TrimEnd('\\') == Path.GetPathRoot(target).TrimEnd('\\')) throw new Exception("Choose an application folder, not a drive root.");
+            if (!keep && TooLong(target)) throw new Exception(TooLongMessage);
             Quote(target); Quote(isoPath);
             if (!keep && !File.Exists(isoPath)) throw new Exception("Choose your Haze USA ISO first.");
             if (keep && !File.Exists(Path.Combine(target, "launcher.ini"))) throw new Exception("No existing game configuration at this location. Choose an ISO for first installation.");

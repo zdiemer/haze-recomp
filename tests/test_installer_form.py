@@ -38,6 +38,11 @@ static class Harness {
             Expect(!reuse.Enabled && !reuse.Checked, "back to a fresh folder: unticked and greyed again");
             destination.Text = "C:\\bad|path";
             Expect(!reuse.Enabled && !reuse.Checked, "invalid path: unticked and greyed");
+            // Install folder length limit (setup's deepest file must stay within 259).
+            Expect(Installer.MaxInstallPath == 153, "install path limit changed: " + Installer.MaxInstallPath);
+            Expect(!Installer.TooLong("C:\\" + new string('a', 150)), "153-character folder must be accepted");
+            Expect(Installer.TooLong("C:\\" + new string('a', 151)), "154-character folder must be refused");
+            Expect(!Installer.TooLong("C:\\" + new string('a', 150) + "\\"), "a trailing separator must not count");
             Console.WriteLine("ok");
             return 0;
         } catch (Exception e) { Console.Error.WriteLine(e.InnerException != null ? e.InnerException.ToString() : e.ToString()); return 1; }
@@ -61,4 +66,4 @@ with tempfile.TemporaryDirectory(prefix='haze installer form ') as directory:
                     f'/out:{exe}', str(ROOT / 'installer/Program.cs'), str(work / 'Harness.cs')], check=True)
     result = subprocess.run([str(exe), str(fresh), str(existing)], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
-print('Installer keep-existing option follows the chosen location: fresh, existing, user choice, invalid path.')
+print('Installer keep-existing option follows the chosen location: fresh, existing, user choice, invalid path; install path length limit enforced.')
