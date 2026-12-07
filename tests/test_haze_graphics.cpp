@@ -17,6 +17,9 @@ static HWND preview_focus() { return test_focus; }
 #include "../port/haze_graphics_live.cpp"
 #undef GetTickCount64
 #undef GetForegroundWindow
+// The renderer's weapon-layer scale, set with the field of view.
+static float near_layer_scale=1.0f;
+extern "C" void rsx_live_draw_set_near_layer_scale(float scale) { near_layer_scale=scale; }
 // The renderer's pre-init GPU probe: a 16 GB card unless a test changes it.
 static unsigned long long probe_budget_mb=16000;
 static unsigned probe_calls;
@@ -124,7 +127,8 @@ int main() {
         "[graphics]\ndisplay_mode=exclusive\n", "[graphics]\nwindow_size=native\n",
         "[graphics]\nmonitor=0\n", "[graphics]\nmonitor=1.5\n",
         "[graphics]\nperformance_overlay=yes\n", "[graphics]\noverlay_position=center\n",
-        "[graphics]\ncharacter_detail=high\n"};
+        "[graphics]\ncharacter_detail=high\n", "[graphics]\nfield_of_view=49\n",
+        "[graphics]\nfield_of_view=91\n", "[graphics]\nfield_of_view=70.5\n", "[graphics]\nfield_of_view=wide\n"};
     for (auto text:bad) {
         clear_options(); config(text); assert(!haze_graphics_initialize());
         assert(!std::getenv("RSX_MAX_FPS")); // Failed file never partially applies.
@@ -208,6 +212,20 @@ int main() {
     }
     assert(!haze_video::render_scale_percent(""));
     assert(haze_video::render_scale_percent("050")==50 && haze_video::restart_required("render_scale"));
+    // Field of view: original or whole vertical degrees 50..90; startup applies it.
+    {
+        unsigned degrees=1;
+        assert(haze_field_of_view_parse("original",degrees) && degrees==0);
+        assert(haze_field_of_view_parse("50",degrees) && degrees==50 && haze_field_of_view_parse("90",degrees) && degrees==90);
+        for (const char* bad:{"","49","91","070","7O","-60","60.0","Original"}) assert(!haze_field_of_view_parse(bad,degrees));
+        assert(!haze_video::restart_required("field_of_view") && haze_video::defaults().at("field_of_view")=="original");
+        clear_options(); config("[graphics]\nfield_of_view=80\n"); assert(haze_graphics_initialize());
+        assert(haze_live_field_of_view==80);
+        assert(near_layer_scale>1.453f && near_layer_scale<1.454f); // tan 40 / tan 30
+        clear_options(); config("[graphics]\nframe_limit=30\n"); assert(haze_graphics_initialize());
+        assert(haze_live_field_of_view==0 && near_layer_scale==1.0f);
+        clear_options(); // The next checks expect no applied settings.
+    }
     assert(!std::getenv("RSX_MAX_FPS"));
     clear_options(); config("[graphics]\nmonitor=16\n");
     haze_display_defaults unused{};
@@ -266,8 +284,9 @@ int main() {
     std::string error;
     for (int iteration=0;iteration<3;++iteration) for (const auto* quality:{"Low","Medium","High"}) {
         auto requested=before.configured; assert(haze_video::preset(requested,quality));
-        requested["frame_limit"]="60"; requested["exposure"]="1";
+        requested["frame_limit"]="60"; requested["exposure"]="1"; requested["field_of_view"]="75";
         assert(haze_graphics_apply(requested,true,error));
+        assert(haze_live_field_of_view==75 && near_layer_scale>1.0f); // Applies live; no restart.
         auto current=haze_graphics_state();
         assert(current.configured==requested && current.effective.at("exposure")=="0.25");
         assert(current.effective.at("frame_limit")=="60" && haze_live_frame_limit==60);

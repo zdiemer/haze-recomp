@@ -81,6 +81,9 @@ if(EXISTS "${HAZE_DISPATCH_SOURCE}")
     add_custom_command(OUTPUT "${HAZE_DISPATCH_PATCHED}"
         COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" local-dispatch
             "${HAZE_DISPATCH_SOURCE}" "${HAZE_DISPATCH_PATCHED}"
+        # The visor-element pass lives in the same module.
+        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" field-of-view-visor
+            "${HAZE_DISPATCH_PATCHED}" "${HAZE_DISPATCH_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_DISPATCH_SOURCE}"
         VERBATIM)
     list(REMOVE_ITEM RECOMP_SOURCES "${HAZE_DISPATCH_SOURCE}")
@@ -143,10 +146,12 @@ if(EXISTS "${HAZE_PACER_SOURCE}")
             "${HAZE_SAVE_PATCHED}" "${HAZE_SAVE_PATCHED}"
         COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" texture-fade
             "${HAZE_SAVE_PATCHED}" "${HAZE_SAVE_PATCHED}"
+        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" field-of-view
+            "${HAZE_SAVE_PATCHED}" "${HAZE_SAVE_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_PRODUCER_PROFILE_PATCHED}"
         VERBATIM)
     list(REMOVE_ITEM RECOMP_SOURCES "${HAZE_PRODUCER_PROFILE_PATCHED}")
-    list(APPEND RECOMP_SOURCES "${HAZE_SAVE_PATCHED}")
+    list(APPEND RECOMP_SOURCES "${HAZE_SAVE_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_field_of_view.cpp")
     set_property(SOURCE "${HAZE_SAVE_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES "${RECOMP_DIR}")
     set(HAZE_MAIN_LOOP_PATCHED "${HAZE_SAVE_PATCHED}")
     if(WIN32)
@@ -386,7 +391,9 @@ if(WIN32)
     # transaction only sets the policy integer.
     # The scanout refresh skips an empty client area (a window mid-restore) and
     # names the monitor when it resizes; neither touches guest state.
-    if(NOT HAZE_RSX_HASH STREQUAL "4a76290cd790fd1ead94f0137ba4f24cc32732f92efa94e57812463e2dce5266")
+    # The near-layer scale multiplies two epilogue constants of draws whose
+    # viewport depth range ends by 1/128; the live transaction only sets it.
+    if(NOT HAZE_RSX_HASH STREQUAL "a2466b849ab827b9ea8e6eed241bda5fcf955f31000f1c429405e6537d747bfb")
         message(FATAL_ERROR "Renderer changed: audit the Haze live-settings transaction before building")
     endif()
     # Capture while DXGI still owns this backbuffer, before Present rotates it.

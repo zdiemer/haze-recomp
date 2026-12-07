@@ -3,6 +3,7 @@
 #include "haze_frame_pacer_settings.h"
 #include "haze_display.h"
 #include "haze_character_lod.h"
+#include "haze_field_of_view.h"
 #include <atomic>
 #include <algorithm>
 #include <fstream>
@@ -78,6 +79,13 @@ bool save(const std::string& path,const std::string& text,std::string& error) {
 HazeGraphicsState haze_graphics_state() {
     std::lock_guard<std::mutex> lock(state_mutex); return state;
 }
+namespace {
+void apply_field_of_view(const haze_video::Values& values) {
+    unsigned degrees=0;
+    haze_field_of_view_parse(values.at("field_of_view").c_str(),degrees);
+    haze_field_of_view_apply(degrees);
+}
+}
 std::string haze_graphics_notice() {
     std::lock_guard<std::mutex> lock(state_mutex); return state.notice;
 }
@@ -92,6 +100,7 @@ void haze_graphics_started(const haze_video::Values& configured,
     source_text.clear(); read_text(path,source_text);
     haze_live_frame_limit=std::stoi(effective.at("frame_limit"));
     haze_live_character_full_detail=haze_character_detail_full(effective.at("character_detail").c_str());
+    apply_field_of_view(effective);
 }
 namespace {
 bool target_values(const HazeGraphicsState& before,const haze_video::Values& configured,bool display,haze_video::Values& target,std::string& error) {
@@ -146,6 +155,7 @@ bool apply_values(const haze_video::Values& configured,bool persist,bool display
     haze_video_finish(1);
     haze_live_frame_limit=static_cast<int>(live.frame_limit);
     haze_live_character_full_detail=haze_character_detail_full(target.at("character_detail").c_str());
+    apply_field_of_view(target);
     result.configured=configured; result.effective=std::move(target); result.restart=std::move(restart);
     if (persist) source_text=std::move(serialized); else read_text(result.path,source_text);
     result.notice=result.restart.empty() ? "Video settings applied" : "Video settings applied; some changes need restart";

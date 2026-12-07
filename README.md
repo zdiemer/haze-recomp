@@ -224,6 +224,13 @@ game's distance-based character detail (`character_detail = original`, or
 `HAZE_CHARACTER_DETAIL=original` for one run). Props and level geometry keep
 their original detail levels. See [character detail](docs/character-detail.md).
 
+**Field of view** defaults to **Original**, the game's 60° vertical view (91°
+horizontal at 16:9). 65-90 widens it, applying live (`field_of_view = 80`, or
+`HAZE_FIELD_OF_VIEW=80` for one run): 70 is 102° horizontal at 16:9, 80 is 112°
+and 90 is 121°. The held weapon, arms and visor HUD keep the game's look, and
+weapon zoom keeps its magnification relative to the wider view. See
+[field of view](docs/field-of-view.md).
+
 **Aspect ratio** defaults to **Keep 16:9**: the game's 16:9 image keeps its
 proportions in any window shape, with black bars on ultrawide, 16:10, portrait
 or resized windows (`aspect_ratio = fit`). **Stretch to fill** fills the window
