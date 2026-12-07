@@ -2,9 +2,25 @@ $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 on older Windows builds can default to TLS 1.0,
 # which GitHub and Microsoft's download servers refuse.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+# Windows PowerShell treats [ and ] in Invoke-WebRequest -OutFile and in
+# Start-Process -WorkingDirectory/-Redirect* paths as wildcards, so an install
+# folder such as "D:\[Games]\Haze" fails with "Unable to find the specified
+# file". These helpers use .NET directly, which takes every path literally.
+function Save-HazeUrl([string]$Url, [string]$Path) {
+    $Path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $request = [Net.WebRequest]::Create($Url)
+    $request.Timeout = 120000
+    if ($request -is [Net.HttpWebRequest]) { $request.ReadWriteTimeout = 120000 }
+    $response = $request.GetResponse()
+    try {
+        $source = $response.GetResponseStream()
+        $target = [IO.File]::Create($Path)
+        try { $source.CopyTo($target, 1MB) } finally { $target.Dispose(); $source.Dispose() }
+    } finally { $response.Dispose() }
+}
 function Receive-HazeDownload([string]$Url, [string]$Sha256, [string]$Destination) {
     if ($Sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid download checksum.' }
-    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile "$Destination.partial" -TimeoutSec 600
+    Save-HazeUrl $Url "$Destination.partial"
     if ((Get-FileHash -LiteralPath "$Destination.partial" -Algorithm SHA256).Hash -ne $Sha256) {
         throw 'Setup download checksum mismatch. The downloaded file was not used.'
     }
@@ -79,9 +95,30 @@ function Test-HazeOriginalEboot([string]$Disc) {
     $eboot = Join-Path $Disc 'PS3_GAME/USRDIR/EBOOT.BIN'
     return (Get-FileHash -LiteralPath $eboot -Algorithm SHA256).Hash -eq 'ba7f71740691b0b15829c0cab27a4a384a0128b32d1b759e00526e71a7850f34'
 }
+# One line for the logs identifying a non-original EBOOT.BIN: its size,
+# SHA-256 and leading header bytes (SELF type and key revision, or ELF).
+function Get-HazeEbootSummary([string]$Disc) {
+    $eboot = Join-Path $Disc 'PS3_GAME/USRDIR/EBOOT.BIN'
+    $stream = [IO.File]::OpenRead($eboot)
+    try { $head = New-Object byte[] 32; $read = $stream.Read($head, 0, 32); $size = $stream.Length } finally { $stream.Dispose() }
+    $hex = if ($read) { ($head[0..($read - 1)] | ForEach-Object { $_.ToString('x2') }) -join '' } else { 'empty' }
+    $hash = (Get-FileHash -LiteralPath $eboot -Algorithm SHA256).Hash
+    return "EBOOT.BIN: $size bytes, SHA-256 $hash, header $hex"
+}
+# An EBOOT.BIN that is already a plain ELF (some dumps ship it decrypted) needs
+# no decryption: RPCS3 refuses it, so use it as EBOOT.ELF directly. Returns
+# $true if it did.
+function Copy-HazeDecryptedEboot([string]$Disc) {
+    $eboot = Join-Path $Disc 'PS3_GAME/USRDIR/EBOOT.BIN'
+    $stream = [IO.File]::OpenRead($eboot)
+    try { $magic = New-Object byte[] 4; $read = $stream.Read($magic, 0, 4) } finally { $stream.Dispose() }
+    if ($read -ne 4 -or $magic[0] -ne 0x7F -or [Text.Encoding]::ASCII.GetString($magic, 1, 3) -ne 'ELF') { return $false }
+    Copy-Item -LiteralPath $eboot -Destination (Join-Path $Disc 'PS3_GAME/USRDIR/EBOOT.ELF') -Force
+    return $true
+}
 function Assert-HazeElf([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-        throw 'RPCS3 could not decrypt EBOOT.BIN. See decrypt.*.log in the setup logs.'
+        throw "RPCS3 could not decrypt this disc image's EBOOT.BIN, so it is neither the original nor a re-signed copy of it. Use an unmodified dump of the Haze USA disc (BLUS30094); the README lists the tested image's SHA-256. Details are in setup.log and decrypt.*.log."
     }
     $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
     if ($hash -ne '07d6dfb04310d0a9fd0d2be554573c28dbf990499b1eb22e5c964e6d762a07bb') {
@@ -133,16 +170,27 @@ function Save-HazeSetupLogs([string]$Attempt, [string]$Destination) {
     }
 }
 function Invoke-HazeHelper([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory, [string]$Log, [int]$TimeoutSeconds = 600, [int[]]$AllowedExitCodes = @(0)) {
+    $Log = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Log)
+    $WorkingDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkingDirectory)
     # Windows paths cannot contain quotes. Quote every argument, including spaces.
     $quoted = foreach ($arg in $Arguments) {
         if ($arg.Contains('"') -or $arg.EndsWith('\')) { throw 'Unsupported helper argument.' }
         '"' + $arg + '"'
     }
-    $process = Start-Process -FilePath $Exe -ArgumentList ($quoted -join ' ') -WorkingDirectory $WorkingDirectory -WindowStyle Hidden -PassThru -RedirectStandardOutput "$Log.stdout.log" -RedirectStandardError "$Log.stderr.log"
-    $handle = $process.Handle # Retain the Windows handle so ExitCode survives WaitForExit.
+    $info = New-Object Diagnostics.ProcessStartInfo $Exe, ($quoted -join ' ')
+    $info.WorkingDirectory = $WorkingDirectory
+    $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($info)
     try {
-        if (-not $process.WaitForExit($TimeoutSeconds*1000)) { $process.Kill(); $process.WaitForExit(); throw "Setup helper timed out. See $Log.*.log" }
+        # Read both streams concurrently so neither pipe fills and blocks the helper.
+        $stdout = $process.StandardOutput.ReadToEndAsync(); $stderr = $process.StandardError.ReadToEndAsync()
+        $timedOut = -not $process.WaitForExit($TimeoutSeconds*1000)
+        if ($timedOut) { $process.Kill() }
         $process.WaitForExit()
+        [IO.File]::WriteAllText("$Log.stdout.log", $stdout.Result)
+        [IO.File]::WriteAllText("$Log.stderr.log", $stderr.Result)
+        if ($timedOut) { throw "Setup helper timed out. See $Log.*.log" }
         [IO.File]::WriteAllText("$Log.exit-code.txt", [string]$process.ExitCode)
         if ($AllowedExitCodes -notcontains $process.ExitCode) { throw "Setup helper failed ($($process.ExitCode)). See $Log.*.log" }
     } finally { $process.Dispose() }

@@ -37,12 +37,12 @@ try {
             $DownloadFirmware = $choice -eq 'Yes'
         }
         if ($DownloadFirmware) {
-            $lock = Get-Content "$root/tools/firmware.json" -Raw | ConvertFrom-Json
+            $lock = Get-Content -LiteralPath "$root/tools/firmware.json" -Raw | ConvertFrom-Json
             $Firmware = Join-Path $attempt 'PS3UPDAT.PUP'
             Write-Output "Downloading PS3 firmware $($lock.version) from Sony..."
             # Sony's HTTPS support page links this HTTP CDN URL. The release
             # pins SHA-256; reject errors/tampering before running the helper.
-            Invoke-WebRequest -UseBasicParsing -Uri $lock.url -OutFile "$Firmware.partial" -TimeoutSec 600
+            Save-HazeUrl $lock.url "$Firmware.partial"
             if ((Get-FileHash -LiteralPath "$Firmware.partial").Hash -ne $lock.sha256) { throw 'Sony firmware checksum mismatch. No firmware was installed.' }
             Move-Item -LiteralPath "$Firmware.partial" -Destination $Firmware
         } else { $Firmware = Select-Input 'Choose your PS3 firmware update' 'PS3 firmware (*.pup)|*.pup' }
@@ -56,7 +56,7 @@ try {
     $rpcs3 = Join-Path $attempt 'rpcs3'
     if (-not (Test-Path -LiteralPath $sevenZip)) { throw 'Bundled 7-Zip is missing. Reinstall or re-extract the complete release ZIP.' }
     Write-Output 'Downloading the verified setup helper from RPCS3...'
-    $helper = (Get-Content "$tools/release-tools.json" -Raw | ConvertFrom-Json).rpcs3
+    $helper = (Get-Content -LiteralPath "$tools/release-tools.json" -Raw | ConvertFrom-Json).rpcs3
     $helperArchive = Join-Path $attempt 'rpcs3.7z'
     Receive-HazeDownload $helper.url $helper.sha256 $helperArchive
     Invoke-HazeHelper $sevenZip @('x',$helperArchive,"-o$rpcs3",'-y','-bsp0') $attempt "$attempt/helper-extract"
@@ -67,14 +67,20 @@ try {
     $env:RPCS3_CONFIG_DIR = "$rpcs3/portable"
     # Override inherited RPCS3_CONFIG_DIR and any installed RPCS3 configuration.
     New-Item -ItemType Directory -Path "$rpcs3/portable/log" -Force | Out-Null
-    $flash = "$rpcs3/portable/dev_flash"
+    $flash = Join-Path $rpcs3 'portable\dev_flash'
     $disc = Join-Path $attempt 'disc'
     Write-Output 'Extracting disc files...'
     Invoke-HazeHelper $sevenZip @('x','-tIso',$Iso,'PS3_GAME/*',"-o$disc",'-y','-bsp0') $attempt "$attempt/extract" 1800
     Assert-HazeDisc $disc
-    if (-not (Test-HazeOriginalEboot $disc)) { Write-Output 'EBOOT.BIN differs from the original disc (re-signed dump); checking the decrypted executable instead.' }
-    Write-Output 'Decrypting the supported executable...'
-    Invoke-HazeHelper "$rpcs3/rpcs3.exe" @('--decrypt',"$disc/PS3_GAME/USRDIR/EBOOT.BIN",'--stdout','--stderr') $rpcs3 "$attempt/decrypt"
+    if (-not (Test-HazeOriginalEboot $disc)) {
+        Write-Output 'EBOOT.BIN differs from the original disc (re-signed dump); checking the decrypted executable instead.'
+        Write-Output (Get-HazeEbootSummary $disc)
+    }
+    if (Copy-HazeDecryptedEboot $disc) { Write-Output 'EBOOT.BIN is already decrypted; checking it directly.' }
+    else {
+        Write-Output 'Decrypting the supported executable...'
+        Invoke-HazeHelper "$rpcs3/rpcs3.exe" @('--decrypt',"$disc/PS3_GAME/USRDIR/EBOOT.BIN",'--stdout','--stderr') $rpcs3 "$attempt/decrypt"
+    }
     Assert-HazeElf "$disc/PS3_GAME/USRDIR/EBOOT.ELF"
     Write-Output 'Installing user-supplied firmware...'
     # This pinned RPCS3 build can fail-fast during headless shutdown *after*
