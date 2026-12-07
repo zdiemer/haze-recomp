@@ -128,7 +128,9 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
             if (options.no_ui || options.check) return 1;
             const int choice=failure(problem,repair,{});
             if (choice!=100) return 1;
-            const auto location=pick(repair); if (location.empty()) return 1;
+            auto location=pick(repair); if (location.empty()) return 1;
+            // Accept RPCS3's folder or sys / sys\external and save dev_flash itself.
+            if (repair==L"Firmware") location=firmware_root(location);
             auto edited=options; edited.overrides[repair]=location.wstring();
             const auto candidate=resolve(fs::path(module),edited,inherited);
             std::wstring next_repair; const auto next_problem=validate(candidate,next_repair);

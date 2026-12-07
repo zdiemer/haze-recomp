@@ -107,6 +107,13 @@ int wmain(int argc,wchar_t** argv) {
     plan=valid; plan.executable=module; assert(!validate(plan,repair).empty() && repair==L"Executable");
     plan=valid; plan.elf=root/L"missing.elf"; assert(!validate(plan,repair).empty() && repair==L"DiscDirectory");
     plan=valid; plan.firmware=root/L"missing firmware"; assert(!validate(plan,repair).empty() && repair==L"Firmware");
+    // People pick RPCS3's folder, or sys / sys\external inside dev_flash; all
+    // of them lead to dev_flash. Anything else is returned unchanged.
+    const auto rpcs3=root/L"shared assets/local/tools/rpcs3",flash=rpcs3/L"dev_flash";
+    assert(firmware_root(flash)==flash && firmware_root(rpcs3)==flash);
+    assert(firmware_root(flash/L"sys")==flash && firmware_root(flash/L"sys/external")==flash && firmware_root(flash/L"SYS/External")==flash);
+    assert(firmware_root(root/L"missing firmware")==root/L"missing firmware" && firmware_root(root/L"shared assets")==root/L"shared assets");
+    { Options picked; picked.overrides[L"Firmware"]=rpcs3.wstring(); assert(resolve(module,picked,{}).firmware==flash); }
     plan=valid; plan.input=root/L"missing.ini"; assert(!validate(plan,repair).empty() && repair.empty());
     // Exercise the real GUI-subsystem launcher with dialogs explicitly disabled.
     assert(launch(module,L"--no-ui --check",root/L"unrelated cwd")==0);

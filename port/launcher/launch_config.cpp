@@ -144,7 +144,7 @@ Plan resolve(const fs::path& launcher,const Options& options,const Values& inher
     p.shared=path(L"SharedRoot",L"HAZE_SHARED_ROOT",p.root,p.root);
     p.executable=path(L"Executable",L"HAZE_EXECUTABLE",folder/L"HazeRecomp.exe",p.root);
     p.disc=path(L"DiscDirectory",L"PS3_VFS_ROOT",p.shared/L"game/disc",p.root); p.elf=p.disc/L"PS3_GAME/USRDIR/EBOOT.ELF";
-    p.firmware=path(L"Firmware",L"PS3_DEV_FLASH",p.shared/L"local/tools/rpcs3/dev_flash",p.root);
+    p.firmware=firmware_root(path(L"Firmware",L"PS3_DEV_FLASH",p.shared/L"local/tools/rpcs3/dev_flash",p.root));
     p.saves=path(L"Savedata",L"PS3_SAVEDATA_ROOT",p.root/L"local/state/savedata",p.root);
     p.cache=path(L"ShaderCache",L"RSX_SHADER_CACHE_DIR",p.root/L"local/cache/rsx-shaders",p.root);
     p.sessions=path(L"Sessions",L"HAZE_SESSION_ROOT",p.root/L"local/sessions",p.root);
@@ -184,6 +184,17 @@ Plan resolve(const fs::path& launcher,const Options& options,const Values& inher
     p.environment[L"HAZE_LAUNCHER_ARGUMENTS"]=p.steam_arguments;
     return p;
 }
+fs::path firmware_root(const fs::path& chosen) {
+    std::error_code ec;
+    auto has=[&](const fs::path& d) { return fs::is_regular_file(d/L"sys/external/flashMP3.pic",ec); };
+    if (chosen.empty() || has(chosen)) return chosen;
+    auto name=[](const fs::path& d) { auto n=d.filename().wstring(); std::transform(n.begin(),n.end(),n.begin(),::towlower); return n; };
+    std::vector<fs::path> candidates{chosen/L"dev_flash"};
+    if (name(chosen)==L"sys") candidates.push_back(chosen.parent_path());
+    if (name(chosen)==L"external" && name(chosen.parent_path())==L"sys") candidates.push_back(chosen.parent_path().parent_path());
+    for (const auto& c:candidates) if (has(c)) return c;
+    return chosen;
+}
 std::wstring validate(const Plan& p,std::wstring& repair_key) {
     repair_key.clear(); std::error_code ec;
     if (!fs::is_regular_file(p.executable,ec)) { repair_key=L"Executable"; return L"HazeRecomp.exe is missing. Build the native game or choose its executable.\n\n"+p.executable.wstring(); }
@@ -194,7 +205,12 @@ std::wstring validate(const Plan& p,std::wstring& repair_key) {
     }
     if (!fs::is_regular_file(p.elf,ec)) { repair_key=L"DiscDirectory"; return L"Haze disc files have not been prepared. Run the Haze installer with your decrypted USA disc ISO, or choose an already prepared disc folder containing PS3_GAME.\n\n"+p.elf.wstring(); }
     if (!fs::is_regular_file(p.disc/L"PS3_GAME/PARAM.SFO",ec)) { repair_key=L"DiscDirectory"; return L"The disc folder is incomplete: PS3_GAME/PARAM.SFO is missing."; }
-    if (!fs::is_regular_file(p.firmware/L"sys/external/flashMP3.pic",ec)) { repair_key=L"Firmware"; return L"PS3 firmware has not been prepared. Run the Haze installer again, or choose an extracted dev_flash folder containing sys/external/flashMP3.pic.\n\n"+p.firmware.wstring(); }
+    if (!fs::is_regular_file(p.firmware/L"sys/external/flashMP3.pic",ec)) {
+        repair_key=L"Firmware";
+        return L"PS3 firmware has not been prepared. Run the Haze installer again; it downloads and installs the firmware. "
+            L"If you built from source, install the firmware in RPCS3 first (File > Install Firmware, with Sony's PS3UPDAT.PUP), "
+            L"then choose RPCS3's folder or the dev_flash folder inside it.\n\nNot found: "+(p.firmware/L"sys/external/flashMP3.pic").wstring();
+    }
     if (!fs::is_regular_file(p.input,ec)) return L"The input configuration is missing. Reinstall config/input.ini or configure InputConfig in launcher.ini.\n\n"+p.input.wstring();
     if (!p.graphics.empty() && !fs::is_regular_file(p.graphics,ec)) return L"The configured graphics INI is missing. Correct GraphicsConfig in launcher.ini.\n\n"+p.graphics.wstring();
     return {};
