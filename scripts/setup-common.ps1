@@ -88,33 +88,36 @@ function Assert-HazeElf([string]$Path) {
         throw "The disc's game executable is not the supported one (decrypted SHA-256 $hash). Use an unmodified Haze USA disc image (BLUS30094) without game updates or patches."
     }
 }
-# Setup attempts live in setup-<32 hex digits> folders under the data folder.
-# Remove every one except those listed, skipping links so nothing outside the
-# data folder can be reached. Returns the number removed.
+# Setup attempts live in setup-<32 hex digits> folders directly under the
+# data folder. Remove every one except those listed. Folders are matched by
+# name, not full path, so short (8.3) and long spellings of the same folder
+# agree; links are skipped so nothing outside the data folder is reached.
+# Returns the number removed.
 function Remove-HazeSetupAttempts([string]$Data, [string[]]$Keep = @()) {
     if (-not (Test-Path -LiteralPath $Data -PathType Container)) { return 0 }
-    $root = (Get-Item -LiteralPath $Data -Force).FullName.TrimEnd('\')
-    $kept = @($Keep | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') })
+    $kept = @($Keep | Where-Object { $_ } | ForEach-Object { Split-Path -Leaf $_.TrimEnd('\') })
     $removed = 0
-    foreach ($folder in Get-ChildItem -LiteralPath $root -Directory -Force) {
+    foreach ($folder in Get-ChildItem -LiteralPath $Data -Directory -Force) {
         if ($folder.Name -notmatch '^setup-[0-9a-f]{32}$') { continue }
-        if ($kept -contains $folder.FullName.TrimEnd('\')) { continue }
+        if ($kept -contains $folder.Name) { continue }
         if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-        if ([IO.Path]::GetDirectoryName($folder.FullName.TrimEnd('\')) -ne $root) { continue }
         Remove-Item -LiteralPath $folder.FullName -Recurse -Force
         $removed++
     }
     return $removed
 }
-# The setup-<id> folder that launcher.ini's prepared disc lives in, if any.
+# The data folder's setup-<id> folder that launcher.ini's prepared disc lives
+# in (as Join-Path $Data <id>), or $null.
 function Get-HazeConfiguredAttempt([string]$Config, [string]$Data) {
     if (-not (Test-Path -LiteralPath $Config -PathType Leaf)) { return $null }
     $line = Get-Content -LiteralPath $Config | Where-Object { $_ -match '^\s*DiscDirectory\s*=' } | Select-Object -First 1
     if (-not $line) { return $null }
-    $disc = ($line -split '=', 2)[1].Trim()
+    $disc = ($line -split '=', 2)[1].Trim().TrimEnd('\')
     if (-not $disc) { return $null }
-    $parent = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($disc).TrimEnd('\'))
-    if ($parent -and [IO.Path]::GetDirectoryName($parent) -eq [IO.Path]::GetFullPath($Data).TrimEnd('\')) { return $parent }
+    $name = Split-Path -Leaf (Split-Path -Parent $disc)
+    if ($name -notmatch '^setup-[0-9a-f]{32}$') { return $null }
+    $attempt = Join-Path $Data $name
+    if (Test-Path -LiteralPath $attempt -PathType Container) { return $attempt }
     return $null
 }
 # Keep a failed attempt's own logs (small text files) for the installer log

@@ -96,6 +96,25 @@ class Setup(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in data.iterdir()), sorted([names[1], 'setup-notanattempt', link.name]))
         self.assertEqual((outside / 'keep.txt').read_text(), 'outside')
 
+    def test_attempt_cleanup_with_short_and_long_paths(self):
+        # The configured disc may be spelled with 8.3 names while the data
+        # folder is spelled in full, or the reverse (GitHub's runner temp path).
+        import ctypes
+        data = self.path / 'data folder'
+        names = self.attempts(data, 2)
+        buffer = ctypes.create_unicode_buffer(32768)
+        if not ctypes.windll.kernel32.GetShortPathNameW(str(data), buffer, 32768) or buffer.value == str(data):
+            self.skipTest('8.3 names are disabled on this volume')
+        short = buffer.value
+        ctypes.windll.kernel32.GetLongPathNameW(str(data), buffer, 32768)
+        long = buffer.value
+        for configured, given in ((short, long), (long, short)):
+            config = self.path / 'launcher.ini'
+            config.write_text(f'[Launcher]\nDiscDirectory={configured}\\{names[0]}\\disc\n')
+            result = self.run_ps(f"Remove-HazeSetupAttempts '{given}' @(Get-HazeConfiguredAttempt '{config}' '{given}') | Out-Null")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((data / names[0] / 'disc/payload.bin').exists(), (configured, given))
+
     def test_failed_setup_reports_reason_and_removes_its_files(self):
         install = self.path / 'install'
         data = install / 'local/user-data'
