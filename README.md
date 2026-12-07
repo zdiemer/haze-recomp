@@ -47,8 +47,15 @@ Get-FileHash -LiteralPath 'D:\PS3\Haze (USA) (En,Fr,Es).iso' -Algorithm SHA256
 ```
 
 This identifies the tested ISO byte for byte. Setup also checks the disc metadata
-and executable hashes; other regions, encrypted raw dumps and updated executables
-are unsupported. Supply your own disc image; none is included in releases.
+(BLUS30094 01.02 / 01.00) and the decrypted game executable, so a dump of the same
+disc with a re-signed `EBOOT.BIN` also works. Other regions (including European and
+Russian releases), encrypted raw dumps and updated or patched executables are
+unsupported. Supply your own disc image; none is included in releases.
+
+If installation fails, the message shows the reason. Each attempt's logs are in
+`%LOCALAPPDATA%\Haze Recomp\InstallerLogs`; attach `setup.log` and
+`setup-error.txt` from the newest folder to an issue. A failed attempt removes
+the files it prepared, so retrying does not use more disk space.
 
 ## Build from source
 

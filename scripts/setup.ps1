@@ -1,4 +1,5 @@
-param([string]$Iso, [string]$Firmware, [string]$DataDirectory, [string]$InstallDirectory, [switch]$DownloadFirmware, [switch]$NoGui)
+param([string]$Iso, [string]$Firmware, [string]$DataDirectory, [string]$InstallDirectory, [switch]$DownloadFirmware, [switch]$NoGui,
+    [string]$LogDirectory, [string]$ErrorFile)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path $PSScriptRoot -Parent
@@ -20,6 +21,12 @@ try {
     if (-not $DataDirectory) { $DataDirectory = Join-Path $install 'local/user-data' }
     $data = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataDirectory)
     if ($data -match '[\r\n]') { throw 'The data path must not contain a newline.' }
+    $config = Join-Path $install 'launcher.ini'
+    # Earlier attempts that failed before this cleanup existed left their
+    # prepared disc, RPCS3 and firmware behind (several GB each). Keep only the
+    # one the current configuration uses.
+    try { $stale = Remove-HazeSetupAttempts $data @(Get-HazeConfiguredAttempt $config $data) } catch { $stale = 0 }
+    if ($stale) { Write-Output "Removed $stale incomplete earlier setup attempt(s)." }
     $attempt = Join-Path $data ('setup-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $attempt -Force | Out-Null
     if (-not $Firmware) {
@@ -65,6 +72,7 @@ try {
     Write-Output 'Extracting disc files...'
     Invoke-HazeHelper $sevenZip @('x','-tIso',$Iso,'PS3_GAME/*',"-o$disc",'-y','-bsp0') $attempt "$attempt/extract" 1800
     Assert-HazeDisc $disc
+    if (-not (Test-HazeOriginalEboot $disc)) { Write-Output 'EBOOT.BIN differs from the original disc (re-signed dump); checking the decrypted executable instead.' }
     Write-Output 'Decrypting the supported executable...'
     Invoke-HazeHelper "$rpcs3/rpcs3.exe" @('--decrypt',"$disc/PS3_GAME/USRDIR/EBOOT.BIN",'--stdout','--stderr') $rpcs3 "$attempt/decrypt"
     Assert-HazeElf "$disc/PS3_GAME/USRDIR/EBOOT.ELF"
@@ -92,7 +100,6 @@ public static class HazeSetupIni {
     public static extern bool WritePrivateProfileString(string section, string key, string value, string path);
 }
 '@
-    $config = Join-Path $install 'launcher.ini'
     $pending = "$config.setup-$([Guid]::NewGuid().ToString('N'))"
     $contents = if (Test-Path -LiteralPath $config) { [IO.File]::ReadAllText($config, [Text.Encoding]::UTF8) } else { "[Launcher]`r`n" }
     [IO.File]::WriteAllText($pending, $contents, [Text.Encoding]::Unicode)
@@ -104,12 +111,24 @@ public static class HazeSetupIni {
     [IO.File]::WriteAllText($pending, $contents, [Text.UTF8Encoding]::new($false))
     if (Test-Path -LiteralPath $config) { [IO.File]::Replace($pending,$config,"$config.before-setup") }
     else { [IO.File]::Move($pending,$config) }
+    # The previous prepared copy is no longer referenced.
+    try { Remove-HazeSetupAttempts $data @($attempt) | Out-Null } catch { Write-Output "Could not remove an earlier setup folder: $($_.Exception.Message)" }
     Write-Output "Setup complete. Launch HazeLauncher.exe. Logs and prepared files: $attempt"
 } catch {
-    Write-Error $_ -ErrorAction Continue
+    $failure = $_
+    Write-Error $failure -ErrorAction Continue
+    if ($ErrorFile) { try { [IO.File]::WriteAllText($ErrorFile, $failure.Exception.Message) } catch { } }
+    # Keep the logs, drop this attempt's prepared files so a retry does not
+    # accumulate copies; never remove the folder the configuration uses.
+    if ($attempt -and (Test-Path -LiteralPath $attempt)) {
+        try {
+            Save-HazeSetupLogs $attempt $LogDirectory
+            if ((Get-HazeConfiguredAttempt $config $data) -ne $attempt) { Remove-Item -LiteralPath $attempt -Recurse -Force }
+        } catch { Write-Error "Could not remove $attempt : $($_.Exception.Message)" -ErrorAction Continue }
+    }
     if (-not $NoGui) {
         Add-Type -AssemblyName System.Windows.Forms
-        [Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Haze setup failed') | Out-Null
+        [Windows.Forms.MessageBox]::Show($failure.Exception.Message, 'Haze setup failed') | Out-Null
     }
     exit 1
 }

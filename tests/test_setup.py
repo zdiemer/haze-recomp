@@ -49,11 +49,72 @@ class Setup(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertRegex(result.stderr, 'Unreadable|Unsupported disc|Truncated')
 
+    def test_resigned_eboot_reaches_decryption(self):
+        # A re-signed EBOOT.BIN on the supported disc passes the disc check;
+        # the decrypted ELF hash decides (#189).
+        (self.path / 'PS3_GAME/USRDIR').mkdir(parents=True)
+        (self.path / 'PS3_GAME/PARAM.SFO').write_bytes(sfo({'TITLE_ID': 'BLUS30094', 'VERSION': '01.02', 'APP_VER': '01.00'}))
+        (self.path / 'PS3_GAME/USRDIR/EBOOT.BIN').write_bytes(b'SCE\0re-signed fixture')
+        result = self.run_ps("Assert-HazeDisc '.'; if (Test-HazeOriginalEboot '.') { throw 'fixture matched' }")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.path / 'PS3_GAME/USRDIR/EBOOT.BIN').unlink()
+        result = self.run_ps("Assert-HazeDisc '.'")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('no PS3_GAME/USRDIR/EBOOT.BIN', result.stderr)
+
     def test_bad_elf(self):
         (self.path / 'bad.elf').write_bytes(b'\x7fELF' + bytes(128))
         result = self.run_ps("Assert-HazeElf 'bad.elf'")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('unsupported ELF', result.stderr)
+        self.assertIn('not the supported one', result.stderr)
+        result = self.run_ps("Assert-HazeElf 'missing.elf'")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('could not decrypt', result.stderr)
+
+    def attempts(self, data, count):
+        names = [f'setup-{i:032x}' for i in range(1, count + 1)]
+        for name in names:
+            (data / name / 'disc').mkdir(parents=True)
+            (data / name / 'disc/payload.bin').write_bytes(b'x' * 1024)
+        return names
+
+    def test_attempt_cleanup_keeps_configured_and_unrelated(self):
+        data = self.path / 'data'
+        names = self.attempts(data, 3)
+        (data / 'setup-notanattempt').mkdir()
+        outside = self.path / 'outside'
+        outside.mkdir()
+        (outside / 'keep.txt').write_text('outside')
+        link = data / f'setup-{0xabc:032x}'
+        subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(outside)], check=True, capture_output=True)
+        config = self.path / 'launcher.ini'
+        config.write_text(f'[Launcher]\nDiscDirectory={data / names[1] / "disc"}\nFirmware=x\n')
+        result = self.run_ps(f"$keep = Get-HazeConfiguredAttempt '{config}' '{data}'\n"
+                             f"if ($keep -ne '{data / names[1]}') {{ throw \"configured attempt: $keep\" }}\n"
+                             f"$n = Remove-HazeSetupAttempts '{data}' @($keep); if ($n -ne 2) {{ throw \"removed $n\" }}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(p.name for p in data.iterdir()), sorted([names[1], 'setup-notanattempt', link.name]))
+        self.assertEqual((outside / 'keep.txt').read_text(), 'outside')
+
+    def test_failed_setup_reports_reason_and_removes_its_files(self):
+        install = self.path / 'install'
+        data = install / 'local/user-data'
+        names = self.attempts(data, 2)
+        (install / 'launcher.ini').write_text(f'[Launcher]\nDiscDirectory={data / names[0] / "disc"}\n')
+        (self.path / 'game.iso').write_bytes(b'iso fixture')
+        (self.path / 'bad.pup').write_bytes(b'NOTAPUP!' + bytes(32))
+        logs = self.path / 'logs'
+        error = logs / 'setup-error.txt'
+        logs.mkdir()
+        result = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'scripts/setup.ps1'),
+                                 '-Iso', str(self.path / 'game.iso'), '-Firmware', str(self.path / 'bad.pup'),
+                                 '-InstallDirectory', str(install), '-NoGui', '-LogDirectory', str(logs), '-ErrorFile', str(error)],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('Invalid firmware', error.read_text())
+        # The stale failed attempt and this attempt are gone; the configured one stays.
+        self.assertEqual([p.name for p in data.iterdir()], [names[0]])
+        self.assertIn('Removed 1 incomplete earlier setup attempt', result.stdout)
 
     def test_download_hash_checked_before_promotion(self):
         import hashlib
