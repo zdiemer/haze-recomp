@@ -76,6 +76,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Audio tick patch guard failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Teammate name regression failed.' }
 & $Python "$root/tests/test_texture_fade_patch.py" "$assets/generated/ppu/ppu_recomp_003.cpp"
 if ($LASTEXITCODE -ne 0) { throw 'Texture fade patch guard failed.' }
+& $Python "$root/tests/test_field_of_view_patch.py" "$assets/generated/ppu/ppu_recomp_003.cpp" "$assets/generated/ppu/ppu_recomp_000.cpp" "$clang"
+if ($LASTEXITCODE -ne 0) { throw 'Field-of-view patch regression failed.' }
 foreach ($test in @('test_haze_audio','test_haze_quit_guest')) {
     & $clang /nologo /W4 /O1 /std:c++20 "/I$assets/generated/ppu" "/I$sdk/include" "/I$sdk/libs/input" "/Fe$root/local/$test.exe" "/Fo$root/local/$test.obj" "$root/tests/$test.cpp"
     if ($LASTEXITCODE -ne 0) { throw "$test compilation failed." }

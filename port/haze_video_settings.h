@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cstdlib>
 #include "rsx_graphics_settings.h"
+#include "haze_field_of_view.h"
 #include <map>
 #include <string>
 #include <sstream>
@@ -17,6 +18,7 @@ inline const std::vector<rsx_graphics_option>& options() {
         out.push_back({"overlay_position","HAZE_OVERLAY_POSITION","top-left","top-left, top-right, bottom-left or bottom-right",10,0,0});
         out.push_back({"character_detail","HAZE_CHARACTER_DETAIL","full","full or original",11,0,0});
         out.push_back({"render_scale","HAZE_RENDER_SCALE","100","a percentage of the render resolution, 50..200",12,0,0});
+        out.push_back({"field_of_view","HAZE_FIELD_OF_VIEW","original","original, or vertical degrees 50..90",13,0,0});
         return out;
     }();
     return result;
@@ -108,6 +110,7 @@ inline bool valid(const rsx_graphics_option& o,const char* value) {
         !std::strcmp(value,"bottom-left") || !std::strcmp(value,"bottom-right");
     if (o.kind==11) return !std::strcmp(value,"full") || !std::strcmp(value,"original");
     if (o.kind==12) return render_scale_percent(value)!=0;
+    if (o.kind==13) { unsigned degrees; return haze_field_of_view_parse(value,degrees); }
     return (automatic_size(o) && value && !std::strcmp(value,"auto")) || rsx_graphics_valid(&o,value);
 }
 inline Values defaults() {
