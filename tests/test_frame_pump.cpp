@@ -2,6 +2,8 @@
 #include <cassert>
 #include <vector>
 
+static unsigned long long clock_ms;
+
 static bool pending;
 static unsigned completed, batch;
 static std::vector<unsigned> presented;
@@ -34,4 +36,32 @@ int main() {
     pending = true;
     haze_drain_frames(partial_drain, take_flip, present);
     assert(presented.back() == 20 && batch == 10 && !pending);
+
+    // Ticks slower than 16 ms (a present waiting for a 30 FPS limit) must not
+    // keep the caller from its message pump: it used to return only at the
+    // 240-tick resync, ~8 s later.
+    {
+        unsigned long long next = 0; clock_ms = 0; int ticks = 0;
+        auto now = [] { return clock_ms; };
+        auto slow = [&] { ++ticks; clock_ms += 33; };
+        int fired = haze_fire_due_ticks(next, now, slow);
+        assert(fired == 1 && ticks == 1 && next == 16);
+        // Each call fires at most what fits in the budget; behind, but returning.
+        for (int i = 0; i < 100; ++i) {
+            fired = haze_fire_due_ticks(next, now, slow);
+            assert(fired == 1);
+        }
+        // A backlog over 240 ticks resyncs instead of bursting.
+        next = clock_ms - 241 * 16;
+        fired = haze_fire_due_ticks(next, now, slow);
+        assert(fired == 1 && next == clock_ms - 33 + 16);
+    }
+    // Fast ticks catch up on everything due, within the budget.
+    {
+        unsigned long long next = 0; clock_ms = 100; int ticks = 0;
+        auto fast = [&] { ++ticks; };
+        const int fired = haze_fire_due_ticks(next, [] { return clock_ms; }, fast);
+        assert(fired == 7 && ticks == 7 && next == 112);
+        assert(haze_fire_due_ticks(next, [] { return clock_ms; }, fast) == 0);
+    }
 }

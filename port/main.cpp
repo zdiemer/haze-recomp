@@ -459,11 +459,11 @@ static DWORD WINAPI frame_clock(LPVOID)
             cellGcm_fifo_kick_wait(g_pump_profile.wait_ms);
         }
 #endif
-        ULONGLONG now = GetTickCount64();
         spu_float_native_update();
 
-        int fired = 0;
-        while ((long long)(now - next_tick) >= 0 && fired < 240) {
+        /* ~60 Hz ticks, returning to the message pump below within ~2 frames
+         * even when frame-limited presents make each tick slower than 16 ms. */
+        const int fired = haze_fire_due_ticks(next_tick, [] { return GetTickCount64(); }, [&] {
             const auto tick_begin=g_pump_profile.now();
             cellGcmTickVBlank();
             cellGcmTickFlip();
@@ -472,10 +472,7 @@ static DWORD WINAPI frame_clock(LPVOID)
              * labels the game's per-frame logic blocks on, so it has to keep
              * advancing at 60 Hz even while present() throttles. */
             if (rsx_ok) drain_and_present();
-            next_tick += 16;             /* ~60 Hz */
-            fired++;
-        }
-        if (fired >= 240) next_tick = now;   /* fell too far behind -- resync */
+        });
         g_pump_profile.report();
 
         /* Drain at the outer cadence too, not only on the 16 ms tick: titles
