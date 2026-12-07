@@ -34,6 +34,10 @@ Plan resolve(const fs::path& launcher,const Options& options,const Values& inher
 // Returns the setting that can repair a missing input (SharedRoot, Firmware,
 // Executable), or an empty key for a non-picker error.
 std::wstring validate(const Plan& plan,std::wstring& repair_key);
+// The dev_flash folder for a chosen firmware location: the folder itself, an
+// RPCS3 folder containing dev_flash, or sys / sys\external inside dev_flash.
+// Returns the input unchanged when none of them holds the firmware.
+std::filesystem::path firmware_root(const std::filesystem::path& chosen);
 bool save_setting(const fs::path& config,const std::wstring& key,const std::wstring& value,std::wstring& error);
 Result run(const Plan& plan);
 void write_report(const Plan& plan,const Result& result);
