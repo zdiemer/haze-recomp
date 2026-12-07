@@ -48,7 +48,7 @@ Get-FileHash -LiteralPath 'D:\PS3\Haze (USA) (En,Fr,Es).iso' -Algorithm SHA256
 
 This identifies the tested ISO byte for byte. Setup also checks the disc metadata
 (BLUS30094 01.02 / 01.00) and the decrypted game executable, so a dump of the same
-disc with a re-signed `EBOOT.BIN` also works. Other regions (including European and
+disc with a re-signed or already-decrypted `EBOOT.BIN` also works. Other regions (including European and
 Russian releases), encrypted raw dumps and updated or patched executables are
 unsupported. Supply your own disc image; none is included in releases.
 

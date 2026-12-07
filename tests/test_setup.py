@@ -116,7 +116,7 @@ class Setup(unittest.TestCase):
             self.assertTrue((data / names[0] / 'disc/payload.bin').exists(), (configured, given))
 
     def test_failed_setup_reports_reason_and_removes_its_files(self):
-        install = self.path / 'install'
+        install = self.path / '[Games] install'
         data = install / 'local/user-data'
         names = self.attempts(data, 2)
         (install / 'launcher.ini').write_text(f'[Launcher]\nDiscDirectory={data / names[0] / "disc"}\n')
@@ -137,23 +137,49 @@ class Setup(unittest.TestCase):
 
     def test_download_hash_checked_before_promotion(self):
         import hashlib
+        # Brackets in the destination are literal (Invoke-WebRequest -OutFile
+        # treated them as wildcards and failed, #232).
+        folder = self.path / '[Games] dl'
+        folder.mkdir()
+        source = (self.path / 'source.bin')
+        source.write_bytes(b'fixture')
+        url = source.as_uri()
         good = hashlib.sha256(b'fixture').hexdigest()
-        mock = "function Invoke-WebRequest { param($UseBasicParsing,$Uri,$OutFile,$TimeoutSec) [IO.File]::WriteAllText($OutFile,'fixture') }\n"
-        # A switch parameter is required to mirror the real cmdlet's invocation.
-        mock = mock.replace('$UseBasicParsing,', '[switch]$UseBasicParsing,')
-        result = self.run_ps(mock + f"Receive-HazeDownload 'https://example.invalid/tool' '{good}' 'tool.7z'")
+        result = self.run_ps(f"Receive-HazeDownload '{url}' '{good}' '{folder / 'tool.7z'}'")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.path / 'tool.7z').read_bytes(), b'fixture')
-        (self.path / 'tool.7z').unlink()
-        result = self.run_ps(mock + f"Receive-HazeDownload 'https://example.invalid/tool' '{'0' * 64}' 'tool.7z'")
+        self.assertEqual((folder / 'tool.7z').read_bytes(), b'fixture')
+        (folder / 'tool.7z').unlink()
+        result = self.run_ps(f"Receive-HazeDownload '{url}' '{'0' * 64}' '{folder / 'tool.7z'}'")
         self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.path / 'tool.7z').exists())
+        self.assertFalse((folder / 'tool.7z').exists())
 
     def test_helper_exit_and_timeout(self):
-        for body, timeout, expected in [('exit 0', 10, 0), ('exit 7', 10, 1), ('Start-Sleep 20', 1, 1)]:
-            (self.path / 'child.ps1').write_text(body)
-            result = self.run_ps(f"Invoke-HazeHelper (Get-Process -Id $PID).Path @('-NoProfile','-ExecutionPolicy','Bypass','-File',\"$PWD/child.ps1\") $PWD.Path \"$PWD/helper\" {timeout}")
+        # The working directory and logs sit under brackets, which
+        # Start-Process -WorkingDirectory/-RedirectStandardOutput rejected (#232).
+        folder = self.path / '[Games] helper'
+        folder.mkdir()
+        for body, timeout, expected in [("'hello'; exit 0", 10, 0), ('exit 7', 10, 1), ('Start-Sleep 20', 1, 1)]:
+            (folder / 'child.ps1').write_text(body)
+            result = self.run_ps(f"$d = '{folder}'; Invoke-HazeHelper (Get-Process -Id $PID).Path @('-NoProfile','-ExecutionPolicy','Bypass','-File',\"$d/child.ps1\") $d \"$d/helper\" {timeout}")
             self.assertEqual(result.returncode, expected, result.stderr)
+            if expected == 0:
+                self.assertEqual((folder / 'helper.stdout.log').read_text().strip(), 'hello')
+                self.assertEqual((folder / 'helper.exit-code.txt').read_text(), '0')
+
+    def test_already_decrypted_eboot_is_used_directly(self):
+        usrdir = self.path / 'PS3_GAME/USRDIR'
+        usrdir.mkdir(parents=True)
+        (usrdir / 'EBOOT.BIN').write_bytes(b'\x7fELF' + bytes(60))
+        result = self.run_ps("if (-not (Copy-HazeDecryptedEboot '.')) { throw 'not copied' }; Get-HazeEbootSummary '.'")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((usrdir / 'EBOOT.ELF').read_bytes(), b'\x7fELF' + bytes(60))
+        self.assertIn('EBOOT.BIN: 64 bytes, SHA-256 ', result.stdout)
+        self.assertIn('header 7f454c46', result.stdout)
+        (usrdir / 'EBOOT.ELF').unlink()
+        (usrdir / 'EBOOT.BIN').write_bytes(b'SCE\0' + bytes(60))
+        result = self.run_ps("if (Copy-HazeDecryptedEboot '.') { throw 'copied a SELF' }")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((usrdir / 'EBOOT.ELF').exists())
 
 
 if __name__ == '__main__':
