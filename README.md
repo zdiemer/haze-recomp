@@ -3,9 +3,14 @@
 > [!WARNING]
 > Haze Recomp is in active development and may not install or run correctly on
 > your PC. Updates can change or break things. If something goes wrong, please
-> [open an issue](https://github.com/zdiemer/haze-recomp/issues/new) and attach
-> your installer logs (`%LOCALAPPDATA%\Haze Recomp\InstallerLogs`) or the
-> launcher's [diagnostics report](docs/executable-launcher.md#diagnostics-reports).
+> [open an issue](https://github.com/zdiemer/haze-recomp/issues/new/choose) and attach:
+>
+> - **Installation problems:** your installer logs
+>   (`%LOCALAPPDATA%\Haze Recomp\InstallerLogs`).
+> - **Crashes or problems in the game:** a
+>   [diagnostics report](docs/executable-launcher.md#diagnostics-reports). Use the
+>   **Haze Recomp diagnostics** Start menu shortcut and choose the session where
+>   it happened.
 
 Experimental Windows port of **Haze** for PS3, built with
 [ps3recomp](https://github.com/sp00nznet/ps3recomp). Targets the USA disc

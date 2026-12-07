@@ -1,0 +1,47 @@
+name: Installation problem
+description: The installer or first-run setup failed or did not finish.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The installer logs say why setup stopped, so please attach them.
+  - type: input
+    id: version
+    attributes:
+      label: Haze Recomp version
+      description: The installer's file name shows it, for example HazeRecomp-0.1.17-Setup.exe.
+      placeholder: "0.1.17"
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message
+      description: The text of the error dialog, or a screenshot of it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Installer logs
+      description: |
+        Open `%LOCALAPPDATA%\Haze Recomp\InstallerLogs`, then the newest folder, and drag `setup.log` and `setup-error.txt` here (or zip the whole folder).
+    validations:
+      required: true
+  - type: input
+    id: folder
+    attributes:
+      label: Install folder
+      description: The folder you installed to. You can replace your user name with USER.
+      placeholder: C:\Users\USER\AppData\Local\Programs\Haze Recomp
+  - type: textarea
+    id: disc
+    attributes:
+      label: Disc image
+      description: Where the ISO came from (your own dump, which tool), and its SHA-256 if you can (`Get-FileHash -LiteralPath 'path\to\game.iso'` in PowerShell).
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
