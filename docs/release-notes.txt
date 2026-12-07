@@ -1,40 +1,45 @@
-Haze Recomp 0.1.15 for Windows x64
+Haze Recomp 0.1.16 for Windows x64
 
-Performance and visual update. The heaviest scenes run at a much higher frame
-rate:
+Installer fixes, new graphics options and stability fixes.
 
-- More of the game's SPU jobs run as native code: character skinning, the
-  animation pose sampler and the occlusion culler. The culler change makes
-  the busiest late-campaign areas several times faster.
-- Recompiled code keeps condition flags and saved registers in host locals,
-  skips callee-save stack stores nothing reads, and accesses ordinary guest
-  memory inline in every module.
-- Profile-guided optimization was re-recorded on several gameplay scenes and
-  now also covers the SPU images.
-- The renderer does less work per draw call and per command, and drops a
-  redundant fence on every command.
-- Uncontended locks, short sleeps, SPU job startup and job-completion polling
-  no longer go through slow kernel or runtime paths.
+Installation:
+- When installation fails, the message now says why instead of only pointing
+  to the logs. Logs are in %LOCALAPPDATA%\Haze Recomp\InstallerLogs.
+- A failed attempt removes the files it prepared, so retrying no longer adds
+  several GB each time. Leftovers from earlier failed attempts are removed.
+- Disc images of the supported USA release with a re-signed EBOOT.BIN are
+  accepted; the decrypted game executable is what setup checks.
+- The launcher accepts RPCS3's folder (or sys inside dev_flash) when asked for
+  the firmware location, and explains where the firmware comes from.
 
-In the developer's frame-locked benchmarks (RTX 5080 / Ryzen 7 9800X3D), the
-heaviest combat scene (deck) went from about 16.5 ms to about 9.7 ms per
-frame, roughly 60 to 103 FPS, and the chapter 11 start from about 17.5 ms to
-about 6.6 ms. Each change was measured separately in alternating A/B runs;
-the totals chain those results rather than coming from a single 0.1.14-to-
-0.1.15 comparison. Other scenes and hardware will differ.
+New options:
+- Field of view: Original (60 degrees) or 65-90, applied live. The weapon and
+  visor keep the game's look.
+- Render scale: 50-200% of the render resolution.
+- Aspect ratio: the 16:9 image keeps its proportions in any window shape, or
+  stretches to fill it.
+- GPU selection, automatic render resolution that fits the GPU's memory, and
+  variable refresh (tearing) for windowed and borderless when vsync is off.
+- Screenshot action (F12 by default, rebindable) that saves a PNG to
+  Pictures\Haze Recomp.
 
 Fixes:
-- Close-up character faces no longer render black while their textures
-  stream in.
-- Characters keep their highest-detail model at any distance. The new Video
-  setting Character detail restores the game's original behavior.
+- Menus could crash the game after idling at the title screen for a while;
+  finished threads are now freed.
+- Saves are written to a copy and swapped in whole; the previous save is kept
+  as a .bak backup and restored automatically if the latest is damaged.
+- Sound returns after the output device changes or disappears.
+- Streamed textures show at full resolution as soon as they load, instead of
+  fading in over several seconds.
+- First-launch shader compile stalls are much shorter: shaders compile in
+  parallel ahead of the draws that need them.
+- Campaign opens on Start New Campaign when there is no checkpoint; the
+  Multiplayer menu's highlight is fixed; menu labels are tidied.
+- The game starts on the primary monitor when the saved one is missing.
+- More SPU jobs run as native code (images 32, 41 and 42).
 
-Also includes selected upstream runtime fixes for lightweight mutexes.
-Developers get a benchmark scene recorder for campaign chapter starts.
-
-The A/B gameplay runs used local builds of the same code and private inputs.
 The hosted release build has not received an interactive gameplay run or a
-fresh Windows installation acceptance test.
+fresh Windows installation acceptance test before publication.
 
 Run HazeRecomp-<version>-Setup.exe and select your disc-decrypted Haze USA ISO
 (BLUS30094, 01.02 / 01.00). The installer downloads the pinned official RPCS3
