@@ -18,6 +18,8 @@ Use `python scripts/diagnose.py --help` to list diagnostics and append
 | Native microbenchmarks | `benchmark.ps1 <benchmark>` |
 | Frame-locked gameplay benchmark | `diagnose.py timedemo-run` / `timedemo-ab` / `timedemo`; see [benchmark clock](../docs/benchmark-clock.md) |
 | Record chapter-start benchmark scenes | `diagnose.py scene-capture <chapter>... \| all`; see [benchmark clock](../docs/benchmark-clock.md#chapter-scenes) |
+| Visual regressions against local reference images | `diagnose.py visual-check run` / `compare` / `accept`; see [scene checks](../docs/scene-checks.md) |
+| Game time versus wall time at a frame cap | `diagnose.py game-clock <stem> --scene later --cap 60`; see [scene checks](../docs/scene-checks.md#frame-rate-timing-diagnosepy-game-clock) |
 | Browser development | `bootstrap-wasm.py`, `build-wasm.ps1`, `serve-wasm.py`, `playtest-wasm.py` |
 | Package releases | `build-release.ps1`, `publish-release.ps1`; see [release documentation](../docs/releasing.md) |
 | Asset maintenance | `haze_pak.py`, `import-input-prompts.py`, `build-icon.ps1` |

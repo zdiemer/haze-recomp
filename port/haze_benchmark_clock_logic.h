@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 // Pure rules of the diagnostic benchmark clock, kept separate for tests.
@@ -60,6 +61,20 @@ inline bool parse_input(const char* text,std::vector<Command>& commands) {
         else if (*at) return false;
     }
     return true;
+}
+
+// "600,900,1140": strictly increasing gameplay frames, at most 32.
+inline bool parse_frames(const char* text,std::vector<long long>& frames) {
+    for (const char* at=text;*at;) {
+        char* end=nullptr;
+        const long long frame=std::strtoll(at,&end,10);
+        if (end==at || frame<0 || (!frames.empty() && frame<=frames.back()) || frames.size()>=32) return false;
+        frames.push_back(frame);
+        at=end;
+        if (*at==',') ++at;
+        else if (*at) return false;
+    }
+    return !frames.empty();
 }
 
 }

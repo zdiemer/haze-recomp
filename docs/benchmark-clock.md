@@ -25,6 +25,8 @@ fixed step, whatever the host speed.
 | `HAZE_BENCHMARK_SYNC_GPU=1` | Drain the guest FIFO at each gameplay boundary. Removes renderer-lag effects on alignment but serializes producer and renderer; do not use it for timing. |
 | `HAZE_BENCHMARK_MEMHASH=<path>` | Hash committed guest pages at gameplay frames 0–8 to locate diverging state between two runs. |
 | `HAZE_BENCHMARK_KEEP_HISTORY=1` | Skip the gameplay-start frame-tick reset. |
+| `HAZE_BENCHMARK_SCREENSHOTS=<frame>,...` | Save a screenshot (to `HAZE_SCREENSHOT_DIR`) at these gameplay frames, up to 32. With `HAZE_BENCHMARK_SYNC_GPU=1` each is the present that follows the boundary. `diagnose.py visual-check` uses this. |
+| `HAZE_BENCHMARK_SWEEP_AXIS=pitch` | Sweep the camera up and down (within the game's pitch limits) instead of left and right. |
 
 Use `PAD_ALWAYS_CHANGE=1` with scripted pad input so every guest poll receives
 a packet. A run normally also sets `HAZE_BENCHMARK_CAMERA_FILE` (the camera
