@@ -110,6 +110,20 @@ internal sealed class Installer : Form
         return "\"" + value.TrimEnd('\\') + "\"";
     }
 
+    // Setup writes the reason it stopped to errorFile; show it instead of
+    // sending people to the logs for every failure.
+    static string PreparationFailure(string errorFile, bool existing)
+    {
+        string reason = null;
+        try { if (File.Exists(errorFile)) reason = File.ReadAllText(errorFile).Trim(); } catch { }
+        if (!String.IsNullOrEmpty(reason) && reason.Length > 600) reason = reason.Substring(0, 600) + "...";
+        var message = new StringBuilder("Game preparation failed");
+        message.Append(String.IsNullOrEmpty(reason) ? "." : ":\n\n" + reason);
+        message.Append(existing ? "\n\nYour existing installation, settings and saves were kept." : "");
+        message.Append("\n\nThe files from this attempt were removed, so running the installer again does not use more space.");
+        return message.ToString();
+    }
+
     void Report(string message) { BeginInvoke(new Action(delegate { status.Text = message; })); }
 
     int Run(string file, string arguments, string log)
@@ -176,10 +190,13 @@ internal sealed class Installer : Form
                 }
                 if (!keep) {
                     Report("Preparing your game and downloading firmware...");
+                    bool existing = File.Exists(Path.Combine(target, "launcher.ini"));
+                    string errorFile = Path.Combine(logDirectory, "setup-error.txt");
                     result = Run(Path.Combine(system, "WindowsPowerShell/v1.0/powershell.exe"),
                         "-NoProfile -ExecutionPolicy Bypass -File " + Quote(Path.Combine(temporary, "scripts/setup.ps1")) +
-                        " -Iso " + Quote(isoPath) + " -InstallDirectory " + Quote(target) + " -DownloadFirmware -NoGui", "setup.log");
-                    if (result != 0) throw new Exception("Game preparation failed. Your previous configuration and saves were kept. Run this installer to retry.");
+                        " -Iso " + Quote(isoPath) + " -InstallDirectory " + Quote(target) + " -DownloadFirmware -NoGui" +
+                        " -LogDirectory " + Quote(logDirectory) + " -ErrorFile " + Quote(errorFile), "setup.log");
+                    if (result != 0) throw new Exception(PreparationFailure(errorFile, existing));
                 }
                 result = Run(Path.Combine(target, "HazeLauncher.exe"), "--check --no-ui", "launcher-check.log");
                 if (result != 0) throw new Exception("The launcher could not validate the prepared game. Run the installer again with your ISO.");

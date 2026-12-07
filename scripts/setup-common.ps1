@@ -1,4 +1,7 @@
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 on older Windows builds can default to TLS 1.0,
+# which GitHub and Microsoft's download servers refuse.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 function Receive-HazeDownload([string]$Url, [string]$Sha256, [string]$Destination) {
     if ($Sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid download checksum.' }
     Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile "$Destination.partial" -TimeoutSec 600
@@ -65,15 +68,68 @@ function Assert-HazeDisc([string]$Disc) {
     if ($sfo.TITLE_ID -ne 'BLUS30094' -or $sfo.VERSION -ne '01.02' -or $sfo.APP_VER -ne '01.00') {
         throw "Unsupported disc: $($sfo.TITLE_ID), version $($sfo.VERSION), application $($sfo.APP_VER). Requires BLUS30094 01.02 / 01.00."
     }
-    $eboot = Join-Path $Disc 'PS3_GAME/USRDIR/EBOOT.BIN'
-    if ((Get-FileHash -LiteralPath $eboot -Algorithm SHA256).Hash -ne 'ba7f71740691b0b15829c0cab27a4a384a0128b32d1b759e00526e71a7850f34') {
-        throw 'Unsupported EBOOT.BIN. Use the unmodified supported disc, without game updates.'
+    if (-not (Test-Path -LiteralPath (Join-Path $Disc 'PS3_GAME/USRDIR/EBOOT.BIN') -PathType Leaf)) {
+        throw 'The disc image has no PS3_GAME/USRDIR/EBOOT.BIN.'
     }
 }
+# Many dumps of the supported disc carry a re-signed EBOOT.BIN (for older or
+# custom firmware) that decrypts to the same executable. The decrypted ELF
+# (Assert-HazeElf) is the authority; this only tells the logs which one it was.
+function Test-HazeOriginalEboot([string]$Disc) {
+    $eboot = Join-Path $Disc 'PS3_GAME/USRDIR/EBOOT.BIN'
+    return (Get-FileHash -LiteralPath $eboot -Algorithm SHA256).Hash -eq 'ba7f71740691b0b15829c0cab27a4a384a0128b32d1b759e00526e71a7850f34'
+}
 function Assert-HazeElf([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf) -or
-        (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne '07d6dfb04310d0a9fd0d2be554573c28dbf990499b1eb22e5c964e6d762a07bb') {
-        throw 'EBOOT decryption failed or produced an unsupported ELF. See the setup logs.'
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw 'RPCS3 could not decrypt EBOOT.BIN. See decrypt.*.log in the setup logs.'
+    }
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    if ($hash -ne '07d6dfb04310d0a9fd0d2be554573c28dbf990499b1eb22e5c964e6d762a07bb') {
+        throw "The disc's game executable is not the supported one (decrypted SHA-256 $hash). Use an unmodified Haze USA disc image (BLUS30094) without game updates or patches."
+    }
+}
+# Setup attempts live in setup-<32 hex digits> folders directly under the
+# data folder. Remove every one except those listed. Folders are matched by
+# name, not full path, so short (8.3) and long spellings of the same folder
+# agree; links are skipped so nothing outside the data folder is reached.
+# Returns the number removed.
+function Remove-HazeSetupAttempts([string]$Data, [string[]]$Keep = @()) {
+    if (-not (Test-Path -LiteralPath $Data -PathType Container)) { return 0 }
+    $kept = @($Keep | Where-Object { $_ } | ForEach-Object { Split-Path -Leaf $_.TrimEnd('\') })
+    $removed = 0
+    foreach ($folder in Get-ChildItem -LiteralPath $Data -Directory -Force) {
+        if ($folder.Name -notmatch '^setup-[0-9a-f]{32}$') { continue }
+        if ($kept -contains $folder.Name) { continue }
+        if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        Remove-Item -LiteralPath $folder.FullName -Recurse -Force
+        $removed++
+    }
+    return $removed
+}
+# The data folder's setup-<id> folder that launcher.ini's prepared disc lives
+# in (as Join-Path $Data <id>), or $null.
+function Get-HazeConfiguredAttempt([string]$Config, [string]$Data) {
+    if (-not (Test-Path -LiteralPath $Config -PathType Leaf)) { return $null }
+    $line = Get-Content -LiteralPath $Config | Where-Object { $_ -match '^\s*DiscDirectory\s*=' } | Select-Object -First 1
+    if (-not $line) { return $null }
+    $disc = ($line -split '=', 2)[1].Trim().TrimEnd('\')
+    if (-not $disc) { return $null }
+    $name = Split-Path -Leaf (Split-Path -Parent $disc)
+    if ($name -notmatch '^setup-[0-9a-f]{32}$') { return $null }
+    $attempt = Join-Path $Data $name
+    if (Test-Path -LiteralPath $attempt -PathType Container) { return $attempt }
+    return $null
+}
+# Keep a failed attempt's own logs (small text files) for the installer log
+# folder; the prepared disc, RPCS3 and firmware are deleted with the attempt.
+function Save-HazeSetupLogs([string]$Attempt, [string]$Destination) {
+    if (-not $Destination -or -not (Test-Path -LiteralPath $Attempt -PathType Container)) { return }
+    New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+    $logs = @(Get-ChildItem -LiteralPath $Attempt -File -Force | Where-Object { $_.Extension -in '.log','.txt' })
+    $rpcs3 = Join-Path $Attempt 'rpcs3/portable/log/RPCS3.log'
+    if (Test-Path -LiteralPath $rpcs3 -PathType Leaf) { $logs += Get-Item -LiteralPath $rpcs3 -Force }
+    foreach ($log in $logs) {
+        if ($log.Length -le 16MB) { Copy-Item -LiteralPath $log.FullName -Destination (Join-Path $Destination ('setup-' + $log.Name)) -Force }
     }
 }
 function Invoke-HazeHelper([string]$Exe, [string[]]$Arguments, [string]$WorkingDirectory, [string]$Log, [int]$TimeoutSeconds = 600, [int[]]$AllowedExitCodes = @(0)) {
