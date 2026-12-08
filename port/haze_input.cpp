@@ -220,6 +220,70 @@ void capture(bool on,bool restore_position=true) {
     update_title();
     fprintf(stderr,"[input] Mouse %s (F1 toggles capture)\n",on ? "captured" : "released");
 }
+// Relative mouse motion for mouselook. Counts are added as the device reports
+// them, whatever the frame rate.
+void add_raw_mouse(LPARAM lp) {
+    RAWINPUT input{}; UINT size = sizeof(input);
+    if (captured && !menu_active && !pause_requested && GetRawInputData((HRAWINPUT)lp,RID_INPUT,&input,&size,sizeof(RAWINPUTHEADER)) == sizeof(input)
+        && input.header.dwType == RIM_TYPEMOUSE && !(input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+        mouse_motion.add(input.data.mouse.lLastX,input.data.mouse.lLastY);
+        if (input.data.mouse.lLastX || input.data.mouse.lLastY) last_family=HazeInputFamily::Keyboard;
+    }
+}
+// The game window's thread also presents frames and waits on the frame limit,
+// so it reads its messages only between presents. Raw mouse input delivered
+// there arrived in bursts (at a 30 FPS cap, every ~100 ms: most camera updates
+// got no movement and the next got several updates' worth). A dedicated thread
+// with a message-only window receives it as the device reports it instead.
+HANDLE raw_mouse_thread=nullptr;
+DWORD raw_mouse_thread_id=0;
+LRESULT CALLBACK raw_mouse_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INPUT) {
+        // Input sink: also delivered while another application is in front.
+        if (GetForegroundWindow() == window.load()) add_raw_mouse(lp);
+    }
+    return DefWindowProcW(hwnd,msg,wp,lp);
+}
+struct RawMouseStart { HANDLE settled; bool registered; };
+DWORD WINAPI raw_mouse_loop(LPVOID parameter) {
+    auto* start=static_cast<RawMouseStart*>(parameter);
+    SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_ABOVE_NORMAL);
+    WNDCLASSW type{};
+    type.lpfnWndProc=raw_mouse_proc; type.hInstance=GetModuleHandleW(nullptr); type.lpszClassName=L"HazeRawMouse";
+    RegisterClassW(&type);
+    HWND sink=CreateWindowExW(0,type.lpszClassName,L"",0,0,0,0,0,HWND_MESSAGE,nullptr,type.hInstance,nullptr);
+    RAWINPUTDEVICE device{0x01,0x02,RIDEV_INPUTSINK,sink};
+    const bool registered=sink && RegisterRawInputDevices(&device,1,sizeof(device));
+    if (!registered) fprintf(stderr,"[input] Raw mouse thread unavailable (%lu); reading it on the window thread\n",GetLastError());
+    if (!registered && sink) DestroyWindow(sink);
+    // `start` lives on the creator's stack only until this event.
+    start->registered=registered; SetEvent(start->settled);
+    if (!registered) return 1;
+    MSG msg;
+    while (GetMessageW(&msg,nullptr,0,0) > 0) DispatchMessageW(&msg);
+    RAWINPUTDEVICE remove{0x01,0x02,RIDEV_REMOVE,nullptr};
+    RegisterRawInputDevices(&remove,1,sizeof(remove));
+    DestroyWindow(sink);
+    return 0;
+}
+bool start_raw_mouse_thread() {
+    RawMouseStart start{CreateEventW(nullptr,TRUE,FALSE,nullptr),false};
+    if (!start.settled) return false;
+    raw_mouse_thread=CreateThread(nullptr,0,raw_mouse_loop,&start,0,&raw_mouse_thread_id);
+    if (raw_mouse_thread) WaitForSingleObject(start.settled,INFINITE);
+    CloseHandle(start.settled);
+    if (raw_mouse_thread && !start.registered) {
+        WaitForSingleObject(raw_mouse_thread,1000); CloseHandle(raw_mouse_thread);
+        raw_mouse_thread=nullptr; raw_mouse_thread_id=0;
+    }
+    return start.registered;
+}
+void stop_raw_mouse_thread() {
+    if (!raw_mouse_thread) return;
+    PostThreadMessageW(raw_mouse_thread_id,WM_QUIT,0,0);
+    WaitForSingleObject(raw_mouse_thread,1000);
+    CloseHandle(raw_mouse_thread); raw_mouse_thread=nullptr; raw_mouse_thread_id=0;
+}
 LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_DPICHANGED: haze_window_icon(hwnd,LOWORD(wp)); break;
@@ -421,16 +485,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InterlockedOr(&wheel,GET_WHEEL_DELTA_WPARAM(wp)>0 ? 1 : 2); last_family=HazeInputFamily::Keyboard;
         }
         break;
-    case WM_INPUT: {
-        RAWINPUT input{}; UINT size = sizeof(input);
-        if (captured && !menu_active && !pause_requested && GetRawInputData((HRAWINPUT)lp,RID_INPUT,&input,&size,sizeof(RAWINPUTHEADER)) == sizeof(input)
-            && input.header.dwType == RIM_TYPEMOUSE && !(input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
-            mouse_motion.add(input.data.mouse.lLastX,input.data.mouse.lLastY);
-            if (input.data.mouse.lLastX || input.data.mouse.lLastY) last_family=HazeInputFamily::Keyboard;
-        }
+    case WM_INPUT:
+        // Only when the raw mouse thread could not start.
+        add_raw_mouse(lp);
         // DefWindowProc must see foreground raw input for system cleanup.
         return DefWindowProc(hwnd,msg,wp,lp);
-    }
     }
     return CallWindowProc(original_proc,hwnd,msg,wp,lp);
 }
@@ -623,9 +682,13 @@ void haze_input_attach(void* hwnd) {
     haze_coop_menu_register();
     haze_quit_menu_register();
     if (controller_enabled) gamepad_initialized=haze_gamepad_initialize(config_path);
-    RAWINPUTDEVICE device{0x01,0x02,0,window};
-    if (!RegisterRawInputDevices(&device,1,sizeof(device))) {
-        fprintf(stderr,"[input] Raw mouse registration failed: %lu\n",GetLastError()); return;
+    if (start_raw_mouse_thread()) {
+        fprintf(stderr,"[input] Raw mouse read on its own thread\n");
+    } else {
+        RAWINPUTDEVICE device{0x01,0x02,0,window};
+        if (!RegisterRawInputDevices(&device,1,sizeof(device))) {
+            fprintf(stderr,"[input] Raw mouse registration failed: %lu\n",GetLastError()); return;
+        }
     }
     original_proc=(WNDPROC)SetWindowLongPtr(window,GWLP_WNDPROC,(LONG_PTR)window_proc);
     if (!original_proc) fprintf(stderr,"[input] Window input hook failed: %lu\n",GetLastError());
@@ -808,6 +871,7 @@ void haze_input_shutdown() {
     haze_menu_shutdown(true);
     capture_policy.ready=false;
     capture(false);
+    stop_raw_mouse_thread();
     if (GetCapture()==window.load()) ReleaseCapture();
     haze_gamepad_shutdown(); gamepad_initialized=false;
 }
