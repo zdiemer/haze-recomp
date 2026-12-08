@@ -1,5 +1,5 @@
 param([string]$Iso, [string]$Firmware, [string]$DataDirectory, [string]$InstallDirectory, [switch]$DownloadFirmware, [switch]$NoGui,
-    [string]$LogDirectory, [string]$ErrorFile)
+    [string]$LogDirectory, [string]$ErrorFile, [string]$DiscKey)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path $PSScriptRoot -Parent
@@ -16,7 +16,7 @@ function Select-Input([string]$Title, [string]$Filter) {
     } finally { $dialog.Dispose() }
 }
 try {
-    if (-not $Iso) { $Iso = Select-Input 'Choose the decrypted Haze USA disc ISO' 'PS3 disc ISO (*.iso)|*.iso' }
+    if (-not $Iso) { $Iso = Select-Input 'Choose your Haze USA disc ISO' 'PS3 disc ISO (*.iso)|*.iso' }
     $Iso = (Resolve-Path -LiteralPath $Iso).Path
     if (-not $DataDirectory) { $DataDirectory = Join-Path $install 'local/user-data' }
     $data = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataDirectory)
@@ -80,6 +80,13 @@ try {
     Write-Output 'Extracting disc files...'
     Invoke-HazeHelper $sevenZip @('x','-tIso',$Iso,'PS3_GAME/*',"-o$disc",'-y','-bsp0') $attempt "$attempt/extract" 1800
     Assert-HazeDisc $disc
+    if (Test-HazeEncryptedDisc $Iso $disc) {
+        Write-Output 'The disc image is encrypted (a Redump dump); looking for its disc key...'
+        $selectedKey = Select-HazeDiscKey $Iso $DiscKey
+        Write-Output "Decrypting the disc with the key from $($selectedKey.Source)..."
+        $bytes = Expand-HazeEncryptedDisc $Iso $disc $selectedKey.Key
+        Write-Output ('Decrypted {0:N1} GB; every game file matches the supported disc.' -f ($bytes / 1GB))
+    }
     if (-not (Test-HazeOriginalEboot $disc)) {
         Write-Output 'EBOOT.BIN differs from the original disc (re-signed dump); checking the decrypted executable instead.'
         Write-Output (Get-HazeEbootSummary $disc)

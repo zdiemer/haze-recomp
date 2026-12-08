@@ -1,5 +1,6 @@
 """Exercise the shipped PowerShell validators and helper exit/timeout handling."""
 from pathlib import Path
+import hashlib
 import os
 import struct
 import subprocess
@@ -20,6 +21,72 @@ def sfo(values):
         data += raw
     start = 20 + len(entries)
     return struct.pack('<5I', 0x46535000, 0x101, start, start + len(keys), len(values)) + entries + keys + data
+
+
+SECTOR = 2048
+
+
+def dir_record(name, sector, size, directory=False, multi=False):
+    flags = (2 if directory else 0) | (0x80 if multi else 0)
+    body = (bytes([0]) + struct.pack('<I', sector) + struct.pack('>I', sector) + struct.pack('<I', size) +
+            struct.pack('>I', size) + bytes(7) + bytes([flags, 0, 0]) + struct.pack('<H', 1) + struct.pack('>H', 1) +
+            bytes([len(name)]) + name)
+    if len(body) % 2 == 0:
+        body += b'\0'
+    return bytes([len(body) + 1]) + body
+
+
+def descriptor(kind, root_sector, total, joliet=False):
+    d = bytearray(SECTOR)
+    d[0] = kind
+    d[1:7] = b'CD001\x01'
+    d[80:88] = struct.pack('<I', total) + struct.pack('>I', total)
+    # Volume set size, volume sequence number and logical block size (7-Zip needs them).
+    d[120:132] = (struct.pack('<H', 1) + struct.pack('>H', 1) + struct.pack('<H', 1) + struct.pack('>H', 1) +
+                  struct.pack('<H', SECTOR) + struct.pack('>H', SECTOR))
+    if joliet:
+        d[88:91] = b'%/E'
+    d[156:190] = dir_record(b'\0', root_sector, SECTOR, directory=True)
+    return bytes(d)
+
+
+def ps3_image(eboot):
+    """A small PS3-style image: region table, ISO 9660 and Joliet trees,
+    plain sectors 0-31 and 50-51, encrypted sectors 32-49. big.bin has two
+    extents (files over 4 GB on the real disc do)."""
+    files = {  # path -> list of (sector, bytes)
+        'PS3_DISC.SFB': [(29, b'disc sfb')],
+        'PS3_GAME/PARAM.SFO': [(28, sfo({'TITLE_ID': 'BLUS30094', 'VERSION': '01.02', 'APP_VER': '01.00'}))],
+        'PS3_GAME/USRDIR/EBOOT.BIN': [(32, eboot)],
+        'PS3_GAME/USRDIR/pak/big.bin': [(35, bytes((i * 7) % 251 for i in range(3 * SECTOR))), (40, b'tail' * 250)],
+        'PS3_GAME/USRDIR/late.dat': [(50, bytes(range(256)) * 12)],
+    }
+    total = 52
+    image = bytearray(total * SECTOR)
+    image[0:24] = struct.pack('>6I', 2, 0, 0, 31, 50, 51)
+    for extents in files.values():
+        for sector, data in extents:
+            image[sector * SECTOR:sector * SECTOR + len(data)] = data
+    folders = ['', 'PS3_GAME', 'PS3_GAME/USRDIR', 'PS3_GAME/USRDIR/pak']
+    for tree, (first, encode) in enumerate([(20, lambda n: n.upper().encode() + b';1'),
+                                            (24, lambda n: n.encode('utf-16-be'))]):
+        location = {folder: first + i for i, folder in enumerate(folders)}
+        for folder, sector in location.items():
+            record = dir_record(b'\0', sector, SECTOR, True) + dir_record(b'\1', sector, SECTOR, True)
+            for child in folders:
+                if child and child.rpartition('/')[0] == folder:
+                    record += dir_record(encode(child.rpartition('/')[2]) if tree else child.rpartition('/')[2].upper().encode(),
+                                         location[child], SECTOR, True)
+            for path, extents in files.items():
+                if path.rpartition('/')[0] == folder:
+                    for i, (start, data) in enumerate(extents):
+                        record += dir_record(encode(path.rpartition('/')[2]), start, len(data), multi=i + 1 < len(extents))
+            image[sector * SECTOR:sector * SECTOR + len(record)] = record
+        image[(16 + tree) * SECTOR:(17 + tree) * SECTOR] = descriptor(1 + tree, first, total, joliet=bool(tree))
+    image[18 * SECTOR:18 * SECTOR + 7] = b'\xffCD001\x01'
+    expected = {path.replace('/', '\\'): hashlib.sha256(b''.join(d for _, d in extents)).hexdigest().upper()
+                for path, extents in files.items() if path.startswith('PS3_GAME/')}
+    return bytes(image), {path: b''.join(d for _, d in extents) for path, extents in files.items()}, expected
 
 
 class Setup(unittest.TestCase):
@@ -220,6 +287,108 @@ class Setup(unittest.TestCase):
         self.assertFalse(stale.exists())
         self.assertTrue(recent.exists() and other.exists())
         self.assertEqual((attempt / 'RPCS3.log').read_text().strip(), 'rpcs3 log')
+
+
+    KEY = bytes(range(0x30, 0x40))
+
+    def encrypted_image(self, folder, eboot=b'SCE\0' + bytes(range(256)) * 19):
+        """Writes an encrypted image (sectors 32-49 AES-CBC, IV = sector) into
+        folder and a raw extraction of it, as 7-Zip produces. Returns the
+        image path, original files and expected hashes."""
+        folder.mkdir()
+        image, files, expected = ps3_image(eboot)
+        iso = folder / 'Haze (USA).iso'
+        iso.write_bytes(image)
+        result = self.run_ps(
+            f"$k = [byte[]]@({','.join(map(str, self.KEY))}); $f = [IO.File]::Open('{iso}', 'Open', 'ReadWrite')\n"
+            "try { foreach ($s in 32..49) { $aes = [Security.Cryptography.Aes]::Create(); $aes.Mode = 'CBC'; $aes.Padding = 'None'\n"
+            "  $iv = New-Object byte[] 16; $iv[15] = $s; $buffer = New-Object byte[] 2048\n"
+            "  $f.Position = $s * 2048; [void]$f.Read($buffer, 0, 2048)\n"
+            "  $out = $aes.CreateEncryptor($k, $iv).TransformFinalBlock($buffer, 0, 2048)\n"
+            "  $f.Position = $s * 2048; $f.Write($out, 0, 2048) } } finally { $f.Dispose() }\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        encrypted = iso.read_bytes()
+        # What 7-Zip extracts: the raw, still encrypted sectors.
+        disc = folder / 'disc'
+        raw = {'PS3_GAME/USRDIR/EBOOT.BIN': (32, len(eboot)), 'PS3_GAME/PARAM.SFO': (28, len(files['PS3_GAME/PARAM.SFO']))}
+        for path, (sector, size) in raw.items():
+            (disc / path).parent.mkdir(parents=True, exist_ok=True)
+            (disc / path).write_bytes(encrypted[sector * SECTOR:sector * SECTOR + size])
+        return iso, files, expected
+
+    def expected_table(self, expected):
+        return '@{' + '; '.join(f"'{k}' = '{v}'" for k, v in expected.items()) + '}'
+
+    def test_encrypted_image_is_decrypted_with_a_key_file(self):
+        # Redump dumps are disc-encrypted (#189, #232). The folder has brackets.
+        folder = self.path / '[Games] redump'
+        iso, files, expected = self.encrypted_image(folder)
+        disc = folder / 'disc'
+        self.assertNotEqual((disc / 'PS3_GAME/USRDIR/EBOOT.BIN').read_bytes()[:4], b'SCE\0')
+        (folder / 'Haze (USA) (En,Fr,Es).key').write_bytes(self.KEY)  # Redump's binary download
+        result = self.run_ps(
+            f"$iso = '{iso}'; $disc = '{disc}'\n"
+            "if (-not (Test-HazeEncryptedDisc $iso $disc)) { throw 'not detected' }\n"
+            "$k = Select-HazeDiscKey $iso ''; $k.Source\n"
+            f"Expand-HazeEncryptedDisc $iso $disc $k.Key {self.expected_table(expected)}\n"
+            "if (Test-HazeEncryptedDisc $iso $disc) { throw 'still encrypted' }\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split()[:4], ['Haze', '(USA)', '(En,Fr,Es).key', str(sum(len(d) for p, d in files.items() if p.startswith('PS3_GAME/')))])
+        for path, data in files.items():
+            if path.startswith('PS3_GAME/'):
+                self.assertEqual((disc / path).read_bytes(), data, path)
+        self.assertFalse((disc / 'PS3_DISC.SFB').exists())
+
+    def test_disc_key_sources(self):
+        folder = self.path / 'keys'
+        iso, _, expected = self.encrypted_image(folder)
+        hex_key = self.KEY.hex().upper()
+        # No key anywhere: explain where to get one.
+        result = self.run_ps(f"Select-HazeDiscKey '{iso}' ''")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('redump.org/disc/11754', result.stderr)
+        # A wrong key alone is refused; a .dkey (hex text) with the ISO's name is used.
+        (folder / 'other.dkey').write_text('00' * 16)
+        result = self.run_ps(f"Select-HazeDiscKey '{iso}' ''")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('does not match this disc image (tried: other.dkey)', result.stderr)
+        (folder / 'Haze (USA).dkey').write_text(hex_key.lower() + '\r\n')
+        result = self.run_ps(f"(Select-HazeDiscKey '{iso}' '').Source")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'Haze (USA).dkey')
+        # A pasted key (with spaces) is tried first; malformed text is refused.
+        spaced = ' '.join(hex_key[i:i + 8] for i in range(0, 32, 8))
+        result = self.run_ps(f"(Select-HazeDiscKey '{iso}' '{spaced}').Source")
+        self.assertEqual(result.stdout.strip(), 'the entered disc key', result.stderr)
+        result = self.run_ps(f"Select-HazeDiscKey '{iso}' 'not a key'")
+        self.assertIn('32 hexadecimal characters', result.stderr)
+
+    def test_decrypted_files_must_match_the_supported_disc(self):
+        folder = self.path / 'mismatch'
+        iso, _, expected = self.encrypted_image(folder)
+        expected['PS3_GAME\\USRDIR\\late.dat'] = '0' * 64
+        result = self.run_ps(f"Expand-HazeEncryptedDisc '{iso}' '{folder / 'disc'}' ([byte[]]@({','.join(map(str, self.KEY))})) {self.expected_table(expected)}")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('late.dat does not match the Haze USA disc', result.stderr)
+        expected['PS3_GAME\\USRDIR\\missing.dat'] = expected.pop('PS3_GAME\\USRDIR\\late.dat')
+        result = self.run_ps(f"Expand-HazeEncryptedDisc '{iso}' '{folder / 'disc'}' ([byte[]]@({','.join(map(str, self.KEY))})) {self.expected_table(expected)}")
+        self.assertIn('has no PS3_GAME\\USRDIR\\missing.dat', result.stderr)
+
+    def test_unencrypted_image_is_left_alone(self):
+        folder = self.path / 'plain'
+        folder.mkdir()
+        image, files, _ = ps3_image(b'SCE\0fixture')
+        (folder / 'game.iso').write_bytes(image)
+        eboot = folder / 'disc/PS3_GAME/USRDIR/EBOOT.BIN'
+        eboot.parent.mkdir(parents=True)
+        eboot.write_bytes(files['PS3_GAME/USRDIR/EBOOT.BIN'])
+        result = self.run_ps(f"if (Test-HazeEncryptedDisc '{folder / 'game.iso'}' '{folder / 'disc'}') {{ throw 'detected' }}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A disc image without a PS3 region table is never treated as encrypted.
+        eboot.write_bytes(b'garbage!')
+        (folder / 'game.iso').write_bytes(bytes(4) + image[4:])
+        result = self.run_ps(f"if (Test-HazeEncryptedDisc '{folder / 'game.iso'}' '{folder / 'disc'}') {{ throw 'detected' }}")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == '__main__':

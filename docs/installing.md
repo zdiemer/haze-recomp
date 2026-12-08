@@ -2,11 +2,15 @@
 
 1. Download `HazeRecomp-<version>-Setup.exe` and `SHA256SUMS.txt` from the same
    release. Compare `Get-FileHash .\HazeRecomp-<version>-Setup.exe` with its hash.
-2. Run the installer and select your **disc-decrypted Haze USA ISO**, BLUS30094,
-   disc 01.02 / application 01.00. The README lists the tested ISO's SHA-256.
+2. Run the installer and select your **Haze USA ISO**, BLUS30094, disc 01.02 /
+   application 01.00. The README lists the tested ISO's SHA-256. A Redump dump is
+   still encrypted: save its disc key file (`.key` from the disc's
+   [Redump page](http://redump.org/disc/11754/)) next to the ISO, or paste the
+   32-character key into **Disc key**.
 3. Click **Install**. The installer installs the application for your user,
    downloads the verified official RPCS3 helper and Sony firmware, extracts your
-   disc, decrypts its executable and prepares the firmware.
+   disc (decrypting it first if it is an encrypted dump, then checking every game
+   file), decrypts its executable and prepares the firmware.
 4. When preparation and launcher validation finish, click **Play Haze**. Later,
    start **Haze Recomp** from the Start menu.
 
@@ -18,8 +22,8 @@ longer folder before installing anything.
 No separate RPCS3, 7-Zip, Python, compiler or .NET SDK installation is required.
 The installer uses Windows' included .NET Framework and PowerShell. It needs
 internet access during preparation and at least 12 GB free. Windows x64, SSE4.1
-and D3D12 graphics support are required. Encrypted raw dumps, other regions and
-updated executables are unsupported.
+and D3D12 graphics support are required. Other regions and updated executables
+are unsupported.
 
 If the required Microsoft Visual C++ system runtime is absent or outdated, the
 installer downloads and verifies Microsoft's signed redistributable and installs

@@ -44,7 +44,7 @@ After the installer prepares the game, the launcher is ready to use:
 
 ![Haze installer: installation complete with Play Haze](docs/images/installer-complete.png)
 
-The tested disc-decrypted image is `Haze (USA) (En,Fr,Es).iso`
+The tested image is a decrypted `Haze (USA) (En,Fr,Es).iso`
 (8,498,184,192 bytes), BLUS30094, disc version 01.02 / application version 01.00.
 Its **SHA-256** is:
 
@@ -60,14 +60,24 @@ Get-FileHash -LiteralPath 'D:\PS3\Haze (USA) (En,Fr,Es).iso' -Algorithm SHA256
 
 This identifies the tested ISO byte for byte. Setup also checks the disc metadata
 (BLUS30094 01.02 / 01.00) and the decrypted game executable, so a dump of the same
-disc with a re-signed or already-decrypted `EBOOT.BIN` also works. Other regions (including European and
-Russian releases), encrypted raw dumps and updated or patched executables are
-unsupported. Supply your own disc image; none is included in releases.
+disc with a re-signed or already-decrypted `EBOOT.BIN` also works.
+
+Redump dumps of this disc are still encrypted, and setup needs their disc key to
+decrypt them. Download the key from the disc's [Redump page](http://redump.org/disc/11754/)
+(the **Key** link, a file named like `Haze (USA) (En,Fr,Es).key`) and save it in
+the same folder as the ISO, or paste the 32-character key into the installer's
+**Disc key** box. After decrypting, setup checks every game file against the
+supported disc. No keys are included in releases.
+
+Other regions (including European and Russian releases) and updated or patched
+executables are unsupported. Supply your own disc image; none is included in
+releases.
 
 If installation fails, the message shows the reason. Each attempt's logs are in
 `%LOCALAPPDATA%\Haze Recomp\InstallerLogs`; attach `setup.log` and
 `setup-error.txt` from the newest folder to an issue. A failed attempt removes
-the files it prepared, so retrying does not use more disk space.
+the files it prepared, and a failed first installation removes the program files
+too, so retrying does not use more disk space.
 
 ## Build from source
 
