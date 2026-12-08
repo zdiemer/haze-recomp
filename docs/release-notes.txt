@@ -1,23 +1,17 @@
-Haze Recomp 0.1.19 for Windows x64
+Haze Recomp 0.1.20 for Windows x64
 
-Support for encrypted Redump disc images.
+Smooth mouselook on keyboard and mouse.
 
 Fixes:
-- Encrypted Redump dumps of the disc are supported. Setup decrypts them with
-  the disc key you supply: paste its 32 characters into the installer's new
-  Disc key box, or save the dump's .key or .dkey file next to the ISO. Every
-  decrypted game file is checked against the supported disc. No keys are
-  included in the release or downloaded. Before, these images failed with
-  "Failed to decrypt" after the firmware download.
-- Already decrypted images work as before and need no key. The tested image is
-  the one Redump lists in its decrypted PS3 DAT (SHA-1
-  e0fc57d19cd43665f0d455ab40f6f99383fe774d).
-- If a first installation fails, the installer now also removes the program
-  files and Start menu entry it added, so retries do not leave copies behind.
+- Mouselook no longer moves in coarse steps. The game read mouse input only
+  every ~100 ms at the default 30 FPS cap, so most camera updates got no
+  movement and the next got several updates' worth. Raw mouse input is now
+  read on its own thread, as it arrives.
+- Keys, clicks and window events are handled after every frame instead of
+  every third frame at the 30 FPS cap.
 
-0.1.18 changes (install folders with [ ], non-English letters and long paths,
-already decrypted EBOOT.BIN, smaller firmware folder, Windows-style launcher
-paths, issue forms) and earlier changes are included.
+0.1.19 changes (encrypted Redump disc images with a user-supplied disc key)
+and earlier changes are included.
 
 The hosted release build has not received an interactive gameplay run or a
 fresh Windows installation acceptance test before publication.
