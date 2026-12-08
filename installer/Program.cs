@@ -87,11 +87,11 @@ internal sealed class Installer : Form
                 if (dialog.ShowDialog(this) == DialogResult.OK) iso.Text = dialog.FileName;
         };
         Controls.Add(iso); Controls.Add(browse);
-        // Redump dumps keep the disc's encryption; setup needs the disc key
-        // (it also finds a .key/.dkey file next to the ISO).
-        Controls.Add(new Label { Text = "Disc key (only for encrypted Redump dumps)", Left = 30, Top = 214, Width = 500 });
+        // Redump dumps keep the disc's encryption. Setup uses this key, else a
+        // .key/.dkey file next to the ISO, else downloads Redump's.
+        Controls.Add(new Label { Text = "Disc key (optional, for encrypted Redump dumps)", Left = 30, Top = 214, Width = 500 });
         discKey.SetBounds(30, 240, 340, 28); Controls.Add(discKey);
-        Controls.Add(new Label { Text = "or save its .key file next to the ISO", Left = 382, Top = 243, Width = 256,
+        Controls.Add(new Label { Text = "If empty: downloaded from redump.org", Left = 382, Top = 243, Width = 256,
             ForeColor = Color.DimGray });
         Controls.Add(new Label { Text = "Install location", Left = 30, Top = 280, Width = 500 });
         destination.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Haze Recomp");

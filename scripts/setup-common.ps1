@@ -393,9 +393,33 @@ function ConvertTo-HazeDiscKey([string]$Value) {
     if ($hex -match '^[0-9A-Fa-f]{32}$') { return ,(ConvertTo-HazeDiscKey $hex) }
     return $null
 }
-# Tries the given key, then key files next to the ISO (same name first).
-# Returns the first key that decrypts the image's EBOOT.BIN.
-function Select-HazeDiscKey([string]$Iso, [string]$DiscKey) {
+# Redump serves each dump's disc key (16 bytes) only over HTTP. Nothing trusts
+# the download: the key must decrypt EBOOT.BIN, and every decrypted file must
+# match its SHA-256, so a wrong or tampered key can only fail.
+$HazeRedumpKeyUrl = 'http://redump.org/disc/11754/key/'
+function Get-HazeRedumpKey([string]$Url) {
+    $request = [Net.WebRequest]::Create($Url)
+    $request.Timeout = 30000
+    $response = $request.GetResponse()
+    try {
+        $stream = $response.GetResponseStream()
+        $buffer = New-Object byte[] 257
+        $read = 0
+        while ($read -lt $buffer.Length) {
+            $n = $stream.Read($buffer, $read, $buffer.Length - $read)
+            if ($n -le 0) { break }
+            $read += $n
+        }
+    } finally { $response.Close() }
+    if ($read -eq 16) { return ,[byte[]]$buffer[0..15] }
+    $hex = if ($read -le 256) { ([Text.Encoding]::ASCII.GetString($buffer, 0, $read)) -replace '\s', '' } else { '' }
+    if ($hex -match '^[0-9A-Fa-f]{32}$') { return ,(ConvertTo-HazeDiscKey $hex) }
+    throw 'the response was not a disc key'
+}
+# Tries the entered key, then key files next to the ISO (same name first),
+# then Redump's published key for the supported dump. Returns the first key
+# that decrypts the image's EBOOT.BIN.
+function Select-HazeDiscKey([string]$Iso, [string]$DiscKey, [string]$KeyUrl = $HazeRedumpKeyUrl) {
     Initialize-HazeDisc
     $candidates = New-Object System.Collections.Generic.List[object]
     if ($DiscKey) {
@@ -411,14 +435,29 @@ function Select-HazeDiscKey([string]$Iso, [string]$DiscKey) {
         $key = ConvertTo-HazeDiscKey $file.FullName
         if ($key) { $candidates.Add(@($file.Name, $key)) }
     }
-    if ($candidates.Count -eq 0) {
-        throw "This disc image is encrypted, as Redump dumps are, and setup needs its disc key. Download the key from $HazeRedumpPage (the Key link, a file named like 'Haze (USA) (En,Fr,Es).key'), save it in the same folder as the ISO and run the installer again, or paste the 32-character key into the installer's Disc key box."
-    }
     foreach ($candidate in $candidates) {
         if ([HazeDisc]::KeyMatches($Iso, $candidate[1])) { return @{ Source = $candidate[0]; Key = $candidate[1] } }
     }
+    # Write-Host: this function's output is its return value.
+    Write-Host 'Downloading the disc key from redump.org...'
+    $failure = $null
+    try {
+        $key = Get-HazeRedumpKey $KeyUrl
+        if ([HazeDisc]::KeyMatches($Iso, $key)) { return @{ Source = 'redump.org'; Key = $key } }
+        $candidates.Add(@('redump.org', $key))
+    } catch {
+        # The innermost exception holds the cause ("Unable to connect to the remote server").
+        $exception = $_.Exception
+        while ($exception.InnerException) { $exception = $exception.InnerException }
+        $failure = $exception.Message.TrimEnd('.')
+    }
+    $manual = "Download the key from $HazeRedumpPage (the Key link, a file named like 'Haze (USA) (En,Fr,Es).key'), save it in the same folder as the ISO and run the installer again, or paste the 32-character key into the installer's Disc key box."
+    if ($candidates.Count -eq 0) {
+        throw "This disc image is encrypted, as Redump dumps are, and setup could not download its disc key from redump.org ($failure). $manual"
+    }
     $tried = ($candidates | ForEach-Object { $_[0] }) -join ', '
-    throw "The disc key does not match this disc image (tried: $tried). Use the key for Haze (USA) BLUS30094 from $HazeRedumpPage."
+    $note = if ($failure) { " Downloading Redump's key failed ($failure)." } else { '' }
+    throw "The disc key does not match this disc image (tried: $tried).$note Use the key for Haze (USA) BLUS30094 from $HazeRedumpPage."
 }
 # Rewrites PS3_GAME from an encrypted image and checks every file against the
 # supported disc. Returns the number of bytes written.

@@ -62,12 +62,13 @@ This identifies the tested ISO byte for byte. Setup also checks the disc metadat
 (BLUS30094 01.02 / 01.00) and the decrypted game executable, so a dump of the same
 disc with a re-signed or already-decrypted `EBOOT.BIN` also works.
 
-Redump dumps of this disc are still encrypted, and setup needs their disc key to
-decrypt them. Download the key from the disc's [Redump page](http://redump.org/disc/11754/)
-(the **Key** link, a file named like `Haze (USA) (En,Fr,Es).key`) and save it in
-the same folder as the ISO, or paste the 32-character key into the installer's
-**Disc key** box. After decrypting, setup checks every game file against the
-supported disc. No keys are included in releases.
+Redump dumps of this disc are still encrypted. Setup decrypts them with the disc
+key that [Redump publishes](http://redump.org/disc/11754/) for this dump,
+downloading it during installation. If redump.org cannot be reached, download the
+key yourself (the **Key** link, a file named like `Haze (USA) (En,Fr,Es).key`) and
+save it in the same folder as the ISO, or paste the 32-character key into the
+installer's **Disc key** box. After decrypting, setup checks every game file
+against the supported disc. No keys are included in releases.
 
 Other regions (including European and Russian releases) and updated or patched
 executables are unsupported. Supply your own disc image; none is included in

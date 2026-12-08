@@ -4,9 +4,10 @@
    release. Compare `Get-FileHash .\HazeRecomp-<version>-Setup.exe` with its hash.
 2. Run the installer and select your **Haze USA ISO**, BLUS30094, disc 01.02 /
    application 01.00. The README lists the tested ISO's SHA-256. A Redump dump is
-   still encrypted: save its disc key file (`.key` from the disc's
-   [Redump page](http://redump.org/disc/11754/)) next to the ISO, or paste the
-   32-character key into **Disc key**.
+   still encrypted; setup downloads its disc key from the disc's
+   [Redump page](http://redump.org/disc/11754/). If that site is unreachable,
+   save the page's `.key` file next to the ISO, or paste the 32-character key
+   into **Disc key**.
 3. Click **Install**. The installer installs the application for your user,
    downloads the verified official RPCS3 helper and Sony firmware, extracts your
    disc (decrypting it first if it is an encrypted dump, then checking every game
