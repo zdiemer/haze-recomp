@@ -312,6 +312,8 @@ static void present_frame(void)
     rsx_backend_present();
 }
 
+/* Set when a pump between presents removed WM_QUIT. */
+static bool s_quit_message = false;
 static int pump_messages(void)
 {
 #ifdef _WIN32
@@ -471,7 +473,14 @@ static DWORD WINAPI frame_clock(LPVOID)
             /* Drain the FIFO every tick. This is what writes the RSX sync-fence
              * labels the game's per-frame logic blocks on, so it has to keep
              * advancing at 60 Hz even while present() throttles. */
-            if (rsx_ok) drain_and_present();
+            if (rsx_ok) {
+                drain_and_present();
+                /* A present under a frame limit waits for its slot. Read the
+                 * window's messages after each one, not once per pass of this
+                 * loop: at 30 FPS a pass took ~100 ms, so keys, clicks and
+                 * window events lagged by up to three frames. */
+                if (!s_quit_message && pump_messages() != 0) s_quit_message = true;
+            }
         });
         g_pump_profile.report();
 
@@ -485,7 +494,7 @@ static DWORD WINAPI frame_clock(LPVOID)
 #endif
             drain_and_present();
 
-            if (pump_messages() != 0) {
+            if (s_quit_message || pump_messages() != 0) {
                 haze_input_shutdown();
                 haze_camera_dump_benchmark();
                 haze_benchmark_clock_dump();

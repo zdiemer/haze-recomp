@@ -110,7 +110,10 @@ Rows preview their binding with the installed Kenney PNGs. Applied bindings and
 device activity also update the normal game prompt atlas. Controller style can
 be automatic, Xbox, PlayStation or Switch. Mouse sensitivity spans 0.01-10
 degrees per device count; movement/look deadzones and trigger threshold span
-0-0.94. Mouse look uses raw motion, independently of stick deadzones.
+0-0.94. Mouse look uses raw motion, independently of stick deadzones. A
+dedicated thread reads it as the mouse reports it, so every camera update gets
+the movement since the last one at any frame rate; the game window's own
+thread waits on the frame limit between presents.
 Vibration intensity spans 0-1.
 
 The PC page retains arrow/Enter/Escape navigation. If controller Confirm, Back
