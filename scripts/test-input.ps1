@@ -50,6 +50,10 @@ foreach ($source in @('port/haze_audio_spu_float.c','port/haze_audio_spu_double.
 if ($LASTEXITCODE -ne 0) { throw 'Audio DSP arithmetic oracle link failed.' }
 & $audioFloatTest
 if ($LASTEXITCODE -ne 0) { throw 'Audio DSP arithmetic/fallback oracle failed.' }
+# Again on the AVX2/FMA tier, which CPUs without AVX-512 use.
+$env:SPU_FLOAT_NATIVE_ISA='avx2'
+try { & $audioFloatTest } finally { Remove-Item Env:SPU_FLOAT_NATIVE_ISA }
+if ($LASTEXITCODE -ne 0) { throw 'Audio DSP arithmetic/fallback oracle failed on the AVX2 tier.' }
 & $Python "$root/tests/test_savedata_patch.py" "$sdk/libs/system/cellSaveData.c"
 if ($LASTEXITCODE -ne 0) { throw 'Save-data transaction patch guard failed.' }
 if ($AssetFree) {

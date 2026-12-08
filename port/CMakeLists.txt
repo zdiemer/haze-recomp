@@ -698,10 +698,14 @@ add_executable(${PROJECT_NAME}
     haze_spu_triplet_copy.cpp
     haze_job13_native.cpp
     haze_img41_native.c
+    haze_img41_native_avx2.c
     haze_spu_region.c
     haze_img40_native.c
+    haze_img40_native_avx2.c
     haze_img32_particles.c
+    haze_img32_particles_avx2.c
     haze_img42_native.c
+    haze_img42_native_avx2.c
     haze_graphics.cpp
     haze_graphics_live.cpp
     haze_menu_pointer.cpp
@@ -744,23 +748,31 @@ if(SPU_SOURCES)
     set_source_files_properties(${SPU_SOURCES} PROPERTIES
         COMPILE_DEFINITIONS SPU_USE_DISPATCH_MT)
     if(PS3RECOMP_NATIVE_FLOAT_RUNTIME AND WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+        # The AVX2/FMA builds of the host kernels (see haze_spu_float.h).
+        set(HAZE_SPU_FLOAT_AVX2_SOURCES
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native_avx2.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native_avx2.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles_avx2.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native_avx2.c")
         # Image 40's host face test uses the same arithmetic (haze_spu_float.h).
         set_property(SOURCE ${SPU_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c" ${HAZE_SPU_FLOAT_AVX2_SOURCES}
             APPEND PROPERTY COMPILE_DEFINITIONS SPU_FLOAT_NATIVE_RUNTIME=1)
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c" ${HAZE_SPU_FLOAT_AVX2_SOURCES}
             APPEND PROPERTY COMPILE_OPTIONS -O2)
     endif()
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_IMG41_PATCHED)
         set_property(SOURCE "${HAZE_IMG41_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native_avx2.c"
             APPEND PROPERTY COMPILE_DEFINITIONS HAZE_IMG41_NATIVE_VALIDATE)
     endif()
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_CURSOR_PATCHED)
         set_property(SOURCE "${HAZE_CURSOR_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_spu_region.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img40_native_avx2.c"
             APPEND PROPERTY COMPILE_DEFINITIONS HAZE_SPU_REGION_VALIDATE)
     endif()
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_JOB13_PATCHED)

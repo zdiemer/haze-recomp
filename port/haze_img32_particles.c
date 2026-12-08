@@ -678,7 +678,8 @@ static HAZE_SPU_FLOAT_TARGET int particles(spu_context* ctx)
 
 int haze_img32_particles(spu_context* ctx)
 {
-    if (!spu_float_native_active() || !supported(ctx)) return 0;
+    HAZE_SPU_FLOAT_DELEGATE(haze_img32_particles_avx2(ctx));
+    if (!haze_spu_float_ready() || !supported(ctx)) return 0;
     return particles(ctx);
 }
 #else

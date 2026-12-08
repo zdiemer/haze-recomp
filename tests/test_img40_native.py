@@ -57,16 +57,31 @@ int main(int argc, char** argv) {
 '''
 
 
+# native_tier(): the SPU float tier a harness runs, 0 when this CPU lacks it.
+# The AVX-512 tier by default; HAZE_TEST_FLOAT_TIER=2 selects the AVX2/FMA
+# tier (the *_avx2.c builds, see port/haze_spu_float.h).
 AVX512_CHECK = r'''
 #include <intrin.h>
-__attribute__((target("xsave"))) static int avx512f(void) {
-    int info[4];
+#include <stdlib.h>
+__attribute__((target("xsave"))) static int native_tier(void) {
+    const char* tier = getenv("HAZE_TEST_FLOAT_TIER");
+    int info[4], leaf7[4];
     __cpuidex(info, 1, 0);
-    if (!(info[2] & (1 << 27)) || (_xgetbv(0) & 0xE6) != 0xE6) return 0;
-    __cpuidex(info, 7, 0);
-    return (info[1] & (1 << 16)) != 0;
+    if (!(info[2] & (1 << 27))) return 0;
+    const unsigned long long state = _xgetbv(0);
+    __cpuidex(leaf7, 7, 0);
+    if (tier && *tier == '2')
+        return (state & 6) == 6 && (info[2] & (1 << 12)) && (info[2] & (1 << 28)) && (leaf7[1] & (1 << 5)) ? 2 : 0;
+    return (state & 0xE6) == 0xE6 && (leaf7[1] & (1 << 16)) ? 1 : 0;
 }
 '''
+
+# (name, environment, extra compiler options for code built per tier)
+TIERS = (('avx512', {}, []), ('avx2', {'HAZE_TEST_FLOAT_TIER': '2'}, ['/DHAZE_SPU_FLOAT_AVX2=1']))
+
+
+def tier_env(extra):
+    return {**os.environ, **extra}
 
 FLOAT_HARNESS = r'''
 #include "haze_spu_float.h"
@@ -100,7 +115,7 @@ static void check(const char* what, uint32_t got, uint32_t want, uint32_t a, uin
 static __m128i quad(const uint32_t* v) { return _mm_loadu_si128((const __m128i*)v); }
 
 HAZE_SPU_FLOAT_TARGET int main(void) {
-    if (!avx512f()) return 77;
+    if (!native_tier()) return 77;
     const uint32_t S = 0x80000000u;
     for (int i = 0; i < 1000000; ++i) {
         uint32_t a[4], b[4], c[4], r[4];
@@ -153,13 +168,13 @@ static void putf(spu_context* ctx, uint32_t address, float value) {
 }
 
 int main(int argc, char** argv) {
-    if (!avx512f()) return 77;
+    if (!native_tier()) return 77;
     static spu_context ctx;
     ctx.ls = ctx.ls_store;
     ctx.host_depth = 1;
     g_spu_smc_watch = 0;
     g_spu_ls_probe = 0;
-    g_spu_float_native = atoi(argv[3]);
+    g_spu_float_native = atoi(argv[3]) ? native_tier() : 0;
     const uint32_t depth = (uint32_t)strtoul(argv[1], 0, 0);
     const float x = (float)atof(argv[2]), slope = (float)atof(argv[4]);
     for (int i = 0; i < 4; ++i) putf(&ctx, 0x1000 + 0x14 * i, 1.0f);           // identity rows
@@ -292,6 +307,10 @@ def model(ls, polygons, start, count, flags, found_before):
     return 1, pairs
 
 
+# The kernel and its AVX2/FMA build (entry points hand over to it).
+KERNELS = [ROOT / 'port' / 'haze_img40_native.c', ROOT / 'port' / 'haze_img40_native_avx2.c']
+
+
 class Img40Native(unittest.TestCase):
     def run_native(self, temp, exe, ls, values):
         image = temp / 'ls.bin'
@@ -351,7 +370,7 @@ class Img40Native(unittest.TestCase):
         with self.assertRaises(ValueError):
             replace_function(source, 0x4A00, 'native_face', 'STACK')
 
-    def build_native(self, temp, harness, sources=()):
+    def build_native(self, temp, harness, sources=(), options=()):
         compiler = clang_cl()
         sdk = ROOT / 'external' / 'ps3recomp' / 'runtime' / 'spu'
         if not compiler or not (sdk / 'spu_helpers.h').is_file():
@@ -359,20 +378,25 @@ class Img40Native(unittest.TestCase):
         (temp / 'harness.c').write_text(harness)
         exe = temp / 'harness.exe'
         built = subprocess.run([compiler, '/nologo', '/TC', '/O2', '/W0', '-msse4.1', '/DSPU_FLOAT_NATIVE_RUNTIME=1',
-                                f'/I{sdk}', f'/I{ROOT / "port"}', str(temp / 'harness.c'), *map(str, sources),
-                                f'/Fe{exe}', f'/Fo{temp}\\'], capture_output=True, text=True)
+                                *options, f'/I{sdk}', f'/I{ROOT / "port"}', str(temp / 'harness.c'),
+                                *map(str, sources), f'/Fe{exe}', f'/Fo{temp}\\'], capture_output=True, text=True)
         self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
         return exe
 
     def test_occluder(self):
+        for tier, env, _ in TIERS:
+            with self.subTest(tier=tier):
+                self.check_occluder(env)
+
+    def check_occluder(self, env):
         with tempfile.TemporaryDirectory(prefix='haze-img40-') as name:
-            exe = self.build_native(Path(name), FACE_HARNESS, [ROOT / 'port' / 'haze_img40_native.c'])
+            exe = self.build_native(Path(name), FACE_HARNESS, KERNELS)
 
             def occluder(depth, x=0.0, native=1):
                 run = subprocess.run([str(exe), hex(depth), repr(x), str(native), '0', 'occluder'],
-                                     capture_output=True, text=True)
+                                     capture_output=True, text=True, env=tier_env(env))
                 if run.returncode == 77:
-                    self.skipTest('the CPU lacks AVX-512F')
+                    self.skipTest('the CPU lacks this float tier')
                 self.assertEqual(run.returncode, 0, run.stderr)
                 fields = run.stdout.split()
                 return tuple(map(int, fields[:7])) + tuple(map(float, fields[7:]))
@@ -392,24 +416,30 @@ class Img40Native(unittest.TestCase):
             self.assertEqual(occluder(0, native=0)[0], 0)
 
     def test_float_helpers(self):
-        # The inlined kernels against the SDK's integer reference.
-        with tempfile.TemporaryDirectory(prefix='haze-img40-') as name:
-            exe = self.build_native(Path(name), FLOAT_HARNESS)
-            run = subprocess.run([str(exe)], capture_output=True, text=True)
-            if run.returncode == 77:
-                self.skipTest('the CPU lacks AVX-512F')
-            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        # The inlined kernels of each tier against the SDK's integer reference.
+        for tier, env, options in TIERS:
+            with self.subTest(tier=tier), tempfile.TemporaryDirectory(prefix='haze-img40-') as name:
+                exe = self.build_native(Path(name), FLOAT_HARNESS, options=options)
+                run = subprocess.run([str(exe)], capture_output=True, text=True, env=tier_env(env))
+                if run.returncode == 77:
+                    self.skipTest('the CPU lacks this float tier')
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_face_test(self):
+        for tier, env, _ in TIERS:
+            with self.subTest(tier=tier):
+                self.check_face_test(env)
+
+    def check_face_test(self, env):
         with tempfile.TemporaryDirectory(prefix='haze-img40-') as name:
             temp = Path(name)
-            exe = self.build_native(temp, FACE_HARNESS, [ROOT / 'port' / 'haze_img40_native.c'])
+            exe = self.build_native(temp, FACE_HARNESS, KERNELS)
 
             def face(depth, x=0.0, native=1, slope=0.0):
                 run = subprocess.run([str(exe), hex(depth), repr(x), str(native), repr(slope)],
-                                     capture_output=True, text=True)
+                                     capture_output=True, text=True, env=tier_env(env))
                 if run.returncode == 77:
-                    self.skipTest('the CPU lacks AVX-512F')
+                    self.skipTest('the CPU lacks this float tier')
                 self.assertEqual(run.returncode, 0, run.stderr)
                 return tuple(map(int, run.stdout.split()))
 

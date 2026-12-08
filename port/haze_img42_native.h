@@ -50,6 +50,10 @@ int haze_img42_to_local(spu_context* ctx);
 // and the translation fetches the record.
 int haze_img42_record_hit(spu_context* ctx);
 
+// The AVX2/FMA build of the float kernels (haze_img42_native_avx2.c).
+int haze_img42_segment_box_avx2(spu_context* ctx);
+int haze_img42_to_local_avx2(spu_context* ctx);
+
 #define HAZE_IMG42_RECORD_TAGS 0x6800u
 #define HAZE_IMG42_RECORD_HITS 0x7000u
 // The lookup has no frame.
