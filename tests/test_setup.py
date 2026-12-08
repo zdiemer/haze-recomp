@@ -329,7 +329,7 @@ class Setup(unittest.TestCase):
         result = self.run_ps(
             f"$iso = '{iso}'; $disc = '{disc}'\n"
             "if (-not (Test-HazeEncryptedDisc $iso $disc)) { throw 'not detected' }\n"
-            f"$k = Select-HazeDiscKey $iso '' '{(folder / 'no-key').as_uri()}'; $k.Source\n"
+            "$k = Select-HazeDiscKey $iso ''; $k.Source\n"
             f"Expand-HazeEncryptedDisc $iso $disc $k.Key {self.expected_table(expected)}\n"
             "if (Test-HazeEncryptedDisc $iso $disc) { throw 'still encrypted' }\n")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -343,34 +343,17 @@ class Setup(unittest.TestCase):
         folder = self.path / 'keys'
         iso, _, expected = self.encrypted_image(folder)
         hex_key = self.KEY.hex().upper()
-        unreachable = (folder / 'redump unreachable').as_uri()
 
-        def select(entered='', url=unreachable):
-            return self.run_ps(f"(Select-HazeDiscKey '{iso}' '{entered}' '{url}').Source")
-        # No key anywhere and Redump unreachable: explain the manual route.
+        def select(entered=''):
+            return self.run_ps(f"(Select-HazeDiscKey '{iso}' '{entered}').Source")
+        # No key: say where it goes, and point to the decrypted image instead.
         result = select()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('could not download its disc key from redump.org', result.stderr)
-        self.assertIn('redump.org/disc/11754', result.stderr)
-        # Redump's download (16 bytes, or hex text) is used when nothing local is.
-        served = folder / 'served key'
-        for body in (self.KEY, hex_key.encode() + b'\n'):
-            served.write_bytes(body)
-            result = select(url=served.as_uri())
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.strip().splitlines()[-1], 'redump.org')
-        # A page that is not a key, or a wrong key, is refused.
-        served.write_bytes(b'<html>maintenance</html>')
-        self.assertIn('the response was not a disc key', select(url=served.as_uri()).stderr)
-        served.write_bytes(bytes(16))
-        self.assertIn('does not match this disc image (tried: redump.org)', select(url=served.as_uri()).stderr)
-        # A wrong local key falls back to Redump; a .dkey with the ISO's name wins.
+        self.assertIn('needs its disc key', result.stderr)
+        self.assertIn('e0fc57d19cd43665f0d455ab40f6f99383fe774d', result.stderr)
+        # A wrong key alone is refused; a .dkey (hex text) with the ISO's name is used.
         (folder / 'other.dkey').write_text('00' * 16)
-        result = select()
-        self.assertIn('does not match this disc image (tried: other.dkey)', result.stderr)
-        self.assertIn("Downloading Redump's key failed", result.stderr)
-        served.write_bytes(self.KEY)
-        self.assertEqual(select(url=served.as_uri()).stdout.strip().splitlines()[-1], 'redump.org')
+        self.assertIn('does not match this disc image (tried: other.dkey)', select().stderr)
         (folder / 'Haze (USA).dkey').write_text(hex_key.lower() + '\r\n')
         result = select()
         self.assertEqual(result.returncode, 0, result.stderr)

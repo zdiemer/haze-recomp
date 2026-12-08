@@ -44,9 +44,10 @@ After the installer prepares the game, the launcher is ready to use:
 
 ![Haze installer: installation complete with Play Haze](docs/images/installer-complete.png)
 
-The tested image is a decrypted `Haze (USA) (En,Fr,Es).iso`
-(8,498,184,192 bytes), BLUS30094, disc version 01.02 / application version 01.00.
-Its **SHA-256** is:
+The tested image is Redump's decrypted `Haze (USA) (En,Fr,Es).iso`
+(8,498,184,192 bytes), BLUS30094, disc version 01.02 / application version 01.00:
+the image [Redump](https://redump.info/disc/11754) lists in its decrypted PS3 DAT,
+SHA-1 `e0fc57d19cd43665f0d455ab40f6f99383fe774d`. Its **SHA-256** is:
 
 ```text
 e778fff687b4a122146d23160fe1fefdff14dddb5d5709b257cff76832dc2520
@@ -62,13 +63,12 @@ This identifies the tested ISO byte for byte. Setup also checks the disc metadat
 (BLUS30094 01.02 / 01.00) and the decrypted game executable, so a dump of the same
 disc with a re-signed or already-decrypted `EBOOT.BIN` also works.
 
-Redump dumps of this disc are still encrypted. Setup decrypts them with the disc
-key that [Redump publishes](http://redump.org/disc/11754/) for this dump,
-downloading it during installation. If redump.org cannot be reached, download the
-key yourself (the **Key** link, a file named like `Haze (USA) (En,Fr,Es).key`) and
-save it in the same folder as the ISO, or paste the 32-character key into the
-installer's **Disc key** box. After decrypting, setup checks every game file
-against the supported disc. No keys are included in releases.
+The encrypted Redump dump of this disc (same size, still disc-encrypted) also
+works if you have its disc key: save the key (a `.key` or `.dkey` file, usually
+distributed with the dump) in the same folder as the ISO, or paste its 32
+characters into the installer's **Disc key** box. Setup decrypts the image and
+checks every game file against the supported disc. No keys are included in
+releases or downloaded.
 
 Other regions (including European and Russian releases) and updated or patched
 executables are unsupported. Supply your own disc image; none is included in
