@@ -188,8 +188,9 @@ static inline void finish_return(spu_context* ctx)
 
 int haze_img41_key_search(spu_context* ctx)
 {
+    HAZE_SPU_FLOAT_DELEGATE(haze_img41_key_search_avx2(ctx));
     if (!hooks_inactive(ctx) || !tables_match(ctx)) return 0;
-    if (spu_float_native_active()) key_search_native(ctx);
+    if (haze_spu_float_ready()) key_search_native(ctx);
     else key_search_reference(ctx);
     finish_return(ctx);
     return 1;
@@ -197,8 +198,9 @@ int haze_img41_key_search(spu_context* ctx)
 
 int haze_img41_track_sample(spu_context* ctx)
 {
+    HAZE_SPU_FLOAT_DELEGATE(haze_img41_track_sample_avx2(ctx));
     if (!hooks_inactive(ctx) || !tables_match(ctx)) return 0;
-    if (spu_float_native_active()) track_sample_native(ctx);
+    if (haze_spu_float_ready()) track_sample_native(ctx);
     else track_sample_reference(ctx);
     finish_return(ctx);
     return 1;
@@ -206,8 +208,9 @@ int haze_img41_track_sample(spu_context* ctx)
 
 int haze_img41_track_pose(spu_context* ctx)
 {
+    HAZE_SPU_FLOAT_DELEGATE(haze_img41_track_pose_avx2(ctx));
     if (!hooks_inactive(ctx) || !tables_match(ctx)) return 0;
-    if (!(spu_float_native_active() ? track_pose_native(ctx) : track_pose_reference(ctx))) return 0;
+    if (!(haze_spu_float_ready() ? track_pose_native(ctx) : track_pose_reference(ctx))) return 0;
     finish_return(ctx);
     return 1;
 }

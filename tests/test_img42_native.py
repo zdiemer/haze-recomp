@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'tests'))
 from patches.patch_img42_native import PREFIX
-from test_img40_native import AVX512_CHECK, clang_cl
+from test_img40_native import AVX512_CHECK, TIERS, clang_cl, tier_env
 
 SOURCE = ROOT / 'generated/spu/spu_0041_at_00F2E380/spu_recomp.c'
 
@@ -90,8 +90,8 @@ static void run_translated(spu_context* ctx, void (*entry)(spu_context*)) {
 }
 
 int main(int argc, char** argv) {
-    if (!avx512f()) return 77;
-    g_spu_float_native = 1;
+    g_spu_float_native = native_tier();
+    if (!g_spu_float_native) return 77;
     const int cases = atoi(argv[1]), mode = atoi(argv[2]);
     unsigned overlaps = 0;
     for (int n = 0; n < cases; ++n) {
@@ -234,14 +234,16 @@ class Image42Native(unittest.TestCase):
             built = subprocess.run([compiler, '/nologo', '/TC', '/O2', '/W0', '-msse4.1',
                                     '/DSPU_FLOAT_NATIVE_RUNTIME=1', f'/I{sdk}', f'/I{ROOT / "port"}', f'/I{SOURCE.parent}',
                                     str(temp / 'harness.c'), str(ROOT / 'port' / 'haze_img42_native.c'),
+                                    str(ROOT / 'port' / 'haze_img42_native_avx2.c'),
                                     str(sdk / 'spu_float_native.c'), f'/Fe{exe}', f'/Fo{temp}\\'],
                                    capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-            for mode, label in enumerate(MODES):
-                with self.subTest(label):
-                    run = subprocess.run([str(exe), '200000', str(mode)], capture_output=True, text=True)
+            for (mode, label), (tier, env, _) in ((m, t) for m in enumerate(MODES) for t in TIERS):
+                with self.subTest(label, tier=tier):
+                    run = subprocess.run([str(exe), '200000', str(mode)], capture_output=True, text=True,
+                                         env=tier_env(env))
                     if run.returncode == 77:
-                        self.skipTest('AVX-512F is unavailable')
+                        self.skipTest('the CPU lacks this float tier')
                     self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                     if label == 'segment-box':
                         overlaps = int(run.stdout.split()[1])

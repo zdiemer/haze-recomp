@@ -414,11 +414,12 @@ static inline void finish_return(spu_context* ctx)
 
 static inline int native_ready(const spu_context* ctx, int32_t count)
 {
-    return spu_float_native_active() && haze_spu_region_ready(ctx) && count <= CLIP_CAPACITY;
+    return haze_spu_float_ready() && haze_spu_region_ready(ctx) && count <= CLIP_CAPACITY;
 }
 
 int haze_img40_face_test(spu_context* ctx)
 {
+    HAZE_SPU_FLOAT_DELEGATE(haze_img40_face_test_avx2(ctx));
     const u128* gpr = ctx->gpr;
     if (!native_ready(ctx, (int32_t)gpr[8]._u32[0])) return 0;
     face_point points[FACE_POINTS];
@@ -571,6 +572,7 @@ static HAZE_SPU_FLOAT_TARGET void occluder_fill(spu_context* ctx, face_point* p,
 
 int haze_img40_occluder(spu_context* ctx)
 {
+    HAZE_SPU_FLOAT_DELEGATE(haze_img40_occluder_avx2(ctx));
     const u128* gpr = ctx->gpr;
     if (!native_ready(ctx, (int32_t)gpr[6]._u32[0])) return 0;
     face_point points[FACE_POINTS];

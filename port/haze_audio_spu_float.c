@@ -19,7 +19,7 @@ haze_audio_float_state haze_audio_enter(int audio_image) {
         fast_audio = (info[2] & (1 << 12)) && !(validate && *validate == '1');
     }
     haze_audio_host_mxcsr = host;
-    haze_audio_scope = audio_image && spu_float_native_active() && fast_audio;
+    haze_audio_scope = audio_image && spu_float_native_enabled() && fast_audio;
     /* RTZ, DAZ, FTZ and masked exceptions; preserve the caller's status flags
      * on entry and restore its complete control/status register on exit. */
     _mm_setcsr(haze_audio_scope ? host | 0xffc0u : host);
@@ -55,7 +55,11 @@ __attribute__((target("fma"))) __m128 __vectorcall haze_audio_madd_ps(__m128 a, 
     __m128i unsafe = _mm_or_si128(_mm_cmpeq_epi32(_mm_max_epu32(ea, eb), em),
                                   _mm_cmpgt_epi32(ec, _mm_set1_epi32(253)));
     unsafe = _mm_or_si128(unsafe, _mm_cmpgt_epi32(_mm_add_epi32(ea, eb), _mm_set1_epi32(379)));
+    /* AVX-512 only while that tier is active (see spu_float_native.h). Under
+     * this scope's round-toward-zero MXCSR the AVX2/FMA tier sends the vector
+     * to the reference, which is exact in any mode. */
     if (_mm_movemask_ps(_mm_castsi128_ps(unsafe)))
-        return spu_float_native_madd_ps(a, b, c);
+        return spu_float_native_active() ? spu_float_native_madd_ps(a, b, c)
+                                         : spu_float_native2_madd_ps(a, b, c);
     return haze_zero_sign(_mm_fmadd_ps(a, b, c));
 }

@@ -5,7 +5,8 @@
 /* Only the Multistream audio worker installs round-toward-zero, DAZ and FTZ.
  * SSE/FMA can then implement ordinary SPU lanes without the SDK's per-call
  * canonicalization and AVX-512 marshalling. Extended/overflow-risk operands
- * still use the SDK, as do unsupported CPUs and native validation mode.
+ * still use the SDK (its AVX-512 or AVX2/FMA tier), as do CPUs without either
+ * tier and native validation mode.
  * Compile these translations with contraction disabled: FA after FM is not FMA.
  */
 extern _Thread_local int haze_audio_scope;
@@ -50,12 +51,12 @@ HAZE_AUDIO_INLINE u128 haze_audio_mul(u128 a, u128 b) {
     return r;
 }
 HAZE_AUDIO_INLINE u128 haze_audio_fa(u128 a, u128 b) {
-    if (spu_float_native_active() && haze_audio_scope)
+    if (spu_float_native_enabled() && haze_audio_scope)
         return haze_audio_add(a, b);
     return spu_fa(a, b);
 }
 HAZE_AUDIO_INLINE u128 haze_audio_fs(u128 a, u128 b) {
-    if (spu_float_native_active() && haze_audio_scope) {
+    if (spu_float_native_enabled() && haze_audio_scope) {
         for (int i = 0; i < 4; ++i)
             b._u32[i] ^= 0x80000000u;
         return haze_audio_add(a, b);
@@ -63,12 +64,12 @@ HAZE_AUDIO_INLINE u128 haze_audio_fs(u128 a, u128 b) {
     return spu_fs(a, b);
 }
 HAZE_AUDIO_INLINE u128 haze_audio_fm(u128 a, u128 b) {
-    if (spu_float_native_active() && haze_audio_scope)
+    if (spu_float_native_enabled() && haze_audio_scope)
         return haze_audio_mul(a, b);
     return spu_fm(a, b);
 }
 HAZE_AUDIO_INLINE u128 haze_audio_fma(u128 a, u128 b, u128 c) {
-    if (spu_float_native_active() && haze_audio_scope) {
+    if (spu_float_native_enabled() && haze_audio_scope) {
         u128 r;
         _mm_storeu_ps(r._f32, haze_audio_madd_ps(_mm_loadu_ps(a._f32), _mm_loadu_ps(b._f32),
                                                  _mm_loadu_ps(c._f32)));
@@ -77,7 +78,7 @@ HAZE_AUDIO_INLINE u128 haze_audio_fma(u128 a, u128 b, u128 c) {
     return spu_fma(a, b, c);
 }
 HAZE_AUDIO_INLINE u128 haze_audio_fms(u128 a, u128 b, u128 c) {
-    if (spu_float_native_active() && haze_audio_scope) {
+    if (spu_float_native_enabled() && haze_audio_scope) {
         for (int i = 0; i < 4; ++i)
             c._u32[i] ^= 0x80000000u;
         return haze_audio_fma(a, b, c);
@@ -85,7 +86,7 @@ HAZE_AUDIO_INLINE u128 haze_audio_fms(u128 a, u128 b, u128 c) {
     return spu_fms(a, b, c);
 }
 HAZE_AUDIO_INLINE u128 haze_audio_fnms(u128 a, u128 b, u128 c) {
-    if (spu_float_native_active() && haze_audio_scope) {
+    if (spu_float_native_enabled() && haze_audio_scope) {
         for (int i = 0; i < 4; ++i)
             a._u32[i] ^= 0x80000000u;
         return haze_audio_fma(a, b, c);

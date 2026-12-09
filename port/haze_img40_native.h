@@ -47,6 +47,10 @@ int haze_img40_occluder(spu_context* ctx);
 // 0x5830's frame and 0x39A0's.
 #define HAZE_IMG40_OCCLUDER_STACK 0x900u
 
+// The AVX2/FMA build of the float kernels (haze_img40_native_avx2.c).
+int haze_img40_face_test_avx2(spu_context* ctx);
+int haze_img40_occluder_avx2(spu_context* ctx);
+
 #ifdef __cplusplus
 }
 #endif

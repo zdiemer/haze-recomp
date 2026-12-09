@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_img40_native import AVX512_CHECK
+from test_img40_native import AVX512_CHECK, TIERS, tier_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -169,8 +169,8 @@ static int search(spu_context* ctx, uint32_t at, float t, uint32_t hint, uint32_
 int main(void) {
     static spu_context ctx;
 #ifdef SPU_FLOAT_NATIVE_RUNTIME
-    if (!avx512f()) return 77;
-    g_spu_float_native = 1;
+    g_spu_float_native = native_tier();
+    if (!g_spu_float_native) return 77;
 #endif
     ctx.ls = ls; ctx.image_id = 41; ctx.host_depth = 1;
     g_spu_ls_probe = 0; g_spu_smc_watch = 0;
@@ -353,25 +353,27 @@ class Img41Native(unittest.TestCase):
         sdk = ROOT / 'external' / 'ps3recomp' / 'runtime' / 'spu'
         if not compiler or not (sdk / 'spu_helpers.h').is_file():
             self.skipTest('clang-cl or the SDK checkout is unavailable')
-        def build_and_run(temp, extra):
+        def build_and_run(temp, extra, env=None):
             (temp / 'harness.c').write_text(HARNESS)
             exe = temp / 'harness.exe'
             build = subprocess.run([compiler, '/nologo', '/TC', '/O2', '/W0', '-msse4.1', f'/I{sdk}', f'/I{ROOT / "port"}',
                                     str(temp / 'harness.c'), str(ROOT / 'port' / 'haze_img41_native.c'), *extra,
                                     f'/Fe{exe}', f'/Fo{temp}\\'], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-            return subprocess.run([str(exe)], capture_output=True, text=True)
+            return subprocess.run([str(exe)], capture_output=True, text=True, env=tier_env(env or {}))
 
         with tempfile.TemporaryDirectory(prefix='haze-img41-') as name:
             run = build_and_run(Path(name), [])
             self.assertEqual(run.returncode, 0, run.stderr)
-        # The AVX-512 build must leave exactly the same registers and local
-        # store after every call (77: this CPU has no AVX-512).
-        with tempfile.TemporaryDirectory(prefix='haze-img41-native-') as name:
-            native = build_and_run(Path(name), ['/DSPU_FLOAT_NATIVE_RUNTIME=1', str(sdk / 'spu_float_native.c')])
-        if native.returncode != 77:
-            self.assertEqual(native.returncode, 0, native.stderr)
-            self.assertEqual(native.stdout, run.stdout)
+        # Each native tier must leave exactly the same registers and local
+        # store after every call (77: this CPU lacks the tier).
+        for tier, env, _ in TIERS:
+            with self.subTest(tier=tier), tempfile.TemporaryDirectory(prefix='haze-img41-native-') as name:
+                native = build_and_run(Path(name), ['/DSPU_FLOAT_NATIVE_RUNTIME=1', str(sdk / 'spu_float_native.c'),
+                                                    str(ROOT / 'port' / 'haze_img41_native_avx2.c')], env)
+                if native.returncode != 77:
+                    self.assertEqual(native.returncode, 0, native.stderr)
+                    self.assertEqual(native.stdout, run.stdout)
         output = run.stdout.split('\n')
         self.assertTrue(output[-2].startswith('hash '))
         run.stdout = '\n'.join(output[:-2] + [''])

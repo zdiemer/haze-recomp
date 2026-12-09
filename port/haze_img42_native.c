@@ -130,7 +130,8 @@ static HAZE_SPU_FLOAT_TARGET void to_local(spu_context* ctx, uint32_t out, uint3
 
 int haze_img42_to_local(spu_context* ctx)
 {
-    if (!spu_float_native_active() || !haze_spu_region_ready(ctx)) return 0;
+    HAZE_SPU_FLOAT_DELEGATE(haze_img42_to_local_avx2(ctx));
+    if (!haze_spu_float_ready() || !haze_spu_region_ready(ctx)) return 0;
     const uint32_t out = ctx->gpr[3]._u32[0], segment = ctx->gpr[4]._u32[0], object = ctx->gpr[5]._u32[0];
     const uint32_t sp = ctx->gpr[1]._u32[0];
     // The translation's frame, its transposed copy and the link save: decline
@@ -148,7 +149,8 @@ int haze_img42_to_local(spu_context* ctx)
 
 int haze_img42_segment_box(spu_context* ctx)
 {
-    if (!spu_float_native_active() || !haze_spu_region_ready(ctx)) return 0;
+    HAZE_SPU_FLOAT_DELEGATE(haze_img42_segment_box_avx2(ctx));
+    if (!haze_spu_float_ready() || !haze_spu_region_ready(ctx)) return 0;
     ctx->gpr[3]._u32[0] = segment_box(ctx, ctx->gpr[3]._u32[0], ctx->gpr[4]._u32[0]);
     finish_return(ctx);
     return 1;

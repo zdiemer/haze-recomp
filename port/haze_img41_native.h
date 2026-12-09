@@ -28,6 +28,11 @@ int haze_img41_track_sample(spu_context* ctx);
 // volatile register. Returns 0 for a track index past the animation's count.
 int haze_img41_track_pose(spu_context* ctx);
 
+// The AVX2/FMA build of the kernels (haze_img41_native_avx2.c).
+int haze_img41_key_search_avx2(spu_context* ctx);
+int haze_img41_track_sample_avx2(spu_context* ctx);
+int haze_img41_track_pose_avx2(spu_context* ctx);
+
 #ifdef HAZE_IMG41_NATIVE_VALIDATE
 // Diagnostic builds (-SpuNativeValidate) run every call through the
 // translation first and the native function from the same state, compare the

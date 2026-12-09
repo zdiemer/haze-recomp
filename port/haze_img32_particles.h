@@ -29,6 +29,9 @@ int haze_img32_particles(spu_context* ctx);
 // r0, r2-r90 and r123.
 extern const uint32_t haze_img32_dead[4];
 
+// The AVX2/FMA build of the kernel (haze_img32_particles_avx2.c).
+int haze_img32_particles_avx2(spu_context* ctx);
+
 // Stack the loop's callees use below r1.
 #define HAZE_IMG32_PARTICLES_STACK 0x400u
 

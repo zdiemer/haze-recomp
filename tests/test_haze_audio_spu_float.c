@@ -236,13 +236,16 @@ int main(int argc, char** argv) {
         haze_audio_leave(scope);
         return fast;
     }
-    printf("AVX512F CPU+OS available=%d\n", spu_float_native_available());
-    if (!spu_float_native_available()) {
-        assert(!spu_float_native_set_mode(1) && !spu_float_native_active());
+    /* Native tier: 1 AVX-512, 2 AVX2/FMA (SPU_FLOAT_NATIVE_ISA=avx2 forces it). */
+    const int tier = spu_float_native_available();
+    printf("Native float tier available=%d\n", tier);
+    if (!tier) {
+        assert(!spu_float_native_set_mode(1) && !spu_float_native_enabled());
         puts("Native float: unsupported CPU/OS retains scalar fallback; hardware oracle skipped");
         return 0;
     }
-    assert(spu_float_native_set_mode(1) && spu_float_native_active());
+    assert(spu_float_native_set_mode(1) == tier && spu_float_native_enabled());
+    assert(spu_float_native_active() == (tier == 1) && spu_float_native_tier2() == (tier == 2));
     verify_environment();
     const uint32_t edge[] = {0,          1,          0x007fffff, 0x00800000, 0x00800001,
                              0x3f7fffff, 0x3f800000, 0x3f800001, 0x7effffff, 0x7f000000,
