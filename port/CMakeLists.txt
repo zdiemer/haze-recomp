@@ -67,6 +67,10 @@ endif()
 list(LENGTH RECOMP_SOURCES RECOMP_SOURCE_COUNT)
 message(STATUS "Lifted sources:  ${RECOMP_SOURCE_COUNT} file(s)")
 
+# Bring-up of another application version: build the raw lift without the
+# generated-code patches, which are audited against BLUS30094 01.00 bodies.
+option(HAZE_GUEST_PATCHES "Apply the audited generated-code patches to the PPU lift" ON)
+
 # All transformations share a CLI and may import other audited patch modules.
 set(HAZE_PATCH_TOOL "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patch.py")
 file(GLOB HAZE_PATCH_MODULES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patches/*.py")
@@ -75,7 +79,7 @@ set(HAZE_PATCH_DEPENDS "${HAZE_PATCH_TOOL}" ${HAZE_PATCH_MODULES})
 # Restore the audited local jump table in a build-local copy of the old lift.
 # Fresh lifter output is deliberately rejected until its changed body is audited.
 set(HAZE_DISPATCH_SOURCE "${RECOMP_DIR}/ppu_recomp_000.cpp")
-if(EXISTS "${HAZE_DISPATCH_SOURCE}")
+if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_DISPATCH_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_DISPATCH_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_local_dispatch/ppu_recomp_000.cpp")
     add_custom_command(OUTPUT "${HAZE_DISPATCH_PATCHED}"
@@ -93,7 +97,7 @@ endif()
 
 # Keep the game-derived input untouched; fail closed on an unaudited main loop.
 set(HAZE_PACER_SOURCE "${RECOMP_DIR}/ppu_recomp_003.cpp")
-if(EXISTS "${HAZE_PACER_SOURCE}")
+if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_PACER_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_PACER_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_guest_pacer/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_PACER_PATCHED}"
@@ -175,7 +179,7 @@ endif()
 # Bounded native fill at an audited game boundary; original source stays local
 # and untouched, and changed generated function bodies fail closed.
 set(HAZE_BULK_FILL_SOURCE "${RECOMP_DIR}/ppu_recomp_006.cpp")
-if(EXISTS "${HAZE_BULK_FILL_SOURCE}")
+if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_BULK_FILL_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_BULK_FILL_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_bulk_fill/ppu_recomp_006.cpp")
     add_custom_command(OUTPUT "${HAZE_BULK_FILL_PATCHED}"
@@ -194,7 +198,7 @@ endif()
 # Native GUI pointer bridge
 # ---------------------------------------------------------------------------
 set(HAZE_MENU_SOURCE "${RECOMP_DIR}/ppu_recomp_001.cpp")
-if(EXISTS "${HAZE_MENU_SOURCE}")
+if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_MENU_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_MENU_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_menu/ppu_recomp_001.cpp")
     add_custom_command(OUTPUT "${HAZE_MENU_PATCHED}"
@@ -210,7 +214,7 @@ endif()
 # ps3recomp runtime library
 # ---------------------------------------------------------------------------
 set(HAZE_TITLE_SOURCE "${RECOMP_DIR}/ppu_recomp_002.cpp")
-if(EXISTS "${HAZE_TITLE_SOURCE}")
+if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_TITLE_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_TITLE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_title/ppu_recomp_002.cpp")
     add_custom_command(OUTPUT "${HAZE_TITLE_PATCHED}"
@@ -226,7 +230,7 @@ if(EXISTS "${HAZE_TITLE_SOURCE}")
 endif()
 
 set(HAZE_MENU_SOURCE "${HAZE_MENU_PATCHED}")
-if(EXISTS "${RECOMP_DIR}/ppu_recomp_001.cpp")
+if(HAZE_GUEST_PATCHES AND EXISTS "${RECOMP_DIR}/ppu_recomp_001.cpp")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_MENU_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_menu_pages/ppu_recomp_001.cpp")
     add_custom_command(OUTPUT "${HAZE_MENU_PATCHED}"
@@ -247,6 +251,14 @@ if(EXISTS "${RECOMP_DIR}/ppu_recomp_001.cpp")
         "${CMAKE_CURRENT_SOURCE_DIR}/haze_menu_cleanup.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/haze_character_lod.cpp")
     set_property(SOURCE "${HAZE_MENU_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES "${RECOMP_DIR}")
+elseif(NOT HAZE_GUEST_PATCHES)
+    # Runtime code shared with the settings menus. Its guest bridges check the
+    # audited instruction words and stay disabled on an unrecognized lift.
+    list(APPEND RECOMP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/haze_menu_guest.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/haze_audio_guest.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/haze_native_menu.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/haze_menu_cleanup.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/haze_character_lod.cpp")
 endif()
 
 # Callee-save spills whose stack slot nothing reads again are the most frequent
@@ -257,7 +269,7 @@ option(HAZE_ELIDE_STACK_SAVES "Drop unread callee-save stores from lifted PPU mo
 option(HAZE_STACK_SAVES_POISON "Store a marker in place of each dropped callee save" OFF)
 option(HAZE_PPU_CR_LOCALS "Keep each lifted PPU function's condition register in a local" ON)
 option(HAZE_SPU_NATIVE_VALIDATE "Check every native SPU replacement call against the translation" OFF)
-if(HAZE_ELIDE_STACK_SAVES)
+if(HAZE_GUEST_PATCHES AND HAZE_ELIDE_STACK_SAVES)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_SAVES_DIR "${CMAKE_CURRENT_BINARY_DIR}/haze_stack_saves")
     set(HAZE_SAVES_INPUTS)
@@ -763,6 +775,12 @@ if(SPU_SOURCES)
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img42_native.c" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c" ${HAZE_SPU_FLOAT_AVX2_SOURCES}
             APPEND PROPERTY COMPILE_OPTIONS -O2)
+    endif()
+    if(NOT HAZE_JOB13_PATCHED)
+        # The image-32 particle kernel calls the 01.00 translation by name.
+        set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles_avx2.c"
+            PROPERTY HEADER_FILE_ONLY ON)
     endif()
     if(HAZE_SPU_NATIVE_VALIDATE AND HAZE_IMG41_PATCHED)
         set_property(SOURCE "${HAZE_IMG41_PATCHED}" "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c"

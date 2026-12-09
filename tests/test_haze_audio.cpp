@@ -21,35 +21,35 @@ static bool launch_failure;
 static unsigned profile_loads;
 static bool bad_initialization,bad_restoration;
 static std::array<int,3> mixed;
-void func_00311248(ppu_context* ctx) {
+void func_0031B840(ppu_context* ctx) {
     auto name=ctx->gpr[4]; ctx->gpr[3]=0;
     for (int i=0;i<3;++i) if (name==names[i]) ctx->gpr[3]=test_widgets[i];
     if (name==subtitle_name) ctx->gpr[3]=test_subtitles;
     ctx->gpr[4]=0xbadc0de;
 }
-void func_004D11F0(ppu_context* ctx) { ctx->gpr[3]=0x27000; }
-void func_004E6F20(ppu_context* ctx) { ctx->gpr[3]=test_profile; }
-void func_00100828(ppu_context* ctx) {
+void func_004DC258(ppu_context* ctx) { ctx->gpr[3]=0x27000; }
+void func_004F2168(ppu_context* ctx) { ctx->gpr[3]=test_profile; }
+void func_00102958(ppu_context* ctx) {
     ++profile_loads;
     for (int i=0;i<3;++i) vm_write32(test_widgets[i]+0x154,ctx->gpr[6] ? 70 : vm_read32(test_profile+fields[i]));
     vm_write32(test_subtitles+0x170,ctx->gpr[6] ? 1 : ((vm_read32(test_profile+0xd0)&0x20)!=0));
     if (bad_initialization || (bad_restoration && profile_loads==3)) vm_write32(test_widgets[0]+0x154,99);
 }
-void func_00100230(ppu_context* ctx) {
+void func_00102888(ppu_context* ctx) {
     assert(ctx->gpr[3]==subtitle_name && ctx->gpr[4]<=1);
     vm_write32(test_subtitles+0x170,(uint32_t)ctx->gpr[4]);
 }
-void func_00314380(ppu_context*) { ++restores; }
-void func_000FFF20(ppu_context* ctx) {
+void func_0031B418(ppu_context*) { ++restores; }
+void func_00102480(ppu_context* ctx) {
     for (int i=0;i<3;++i) if (ctx->gpr[3]==names[i]) vm_write32(test_widgets[i]+0x154,(uint32_t)ctx->gpr[4]);
     haze_audio_guest_tick(ctx); // Nested calls must not consume the request again.
 }
-void func_004D2F90(ppu_context*) { for (int i=0;i<3;++i) mixed[i]=(int)vm_read32(test_profile+fields[i]); }
-void func_00100300(ppu_context* ctx) {
+void func_004DDF38(ppu_context*) { for (int i=0;i<3;++i) mixed[i]=(int)vm_read32(test_profile+fields[i]); }
+void func_001031C0(ppu_context* ctx) {
     ++applies;
     for (int i=0;i<3;++i) vm_write32(test_profile+fields[i],vm_read32(test_widgets[i]+0x154));
     vm_write32(test_profile+0xd0,(vm_read32(test_profile+0xd0)&~0x20u)|(vm_read32(test_subtitles+0x170) ? 0x20u : 0));
-    func_004D2F90(ctx);
+    func_004DDF38(ctx);
     if (!launch_failure) { haze_save_begin(0xe71ac8); assert(haze_save_is_settings()); }
 }
 static HazeMenuProvider registered;

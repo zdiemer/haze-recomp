@@ -211,7 +211,7 @@ void update_look(ppu_context* ctx) {
             benchmark_applied=benchmark.apply(motor);
 #endif
     }
-    func_0024D3A0(ctx);
+    func_00255348(ctx);  // TODO(01.36): re-audit changed guest function (was func_0024D3A0)
 #ifdef _WIN32
     if (benchmark_applied) benchmark.audit(motor);
 #endif

@@ -136,6 +136,19 @@ def lift(jobs: int) -> None:
     })
 
 
+# Havok's small-island SPU image. Its name records its offset in the
+# executable, which differs between application versions; its content does not.
+HAVOK_ISLAND_IMAGE_SHA256 = "27e9df4f95daed9c84a46bc3dde034077ce741f78858a7d576a898a68030547e"
+
+
+def havok_island_image(images: Path) -> str:
+    matches = [p for p in images.glob("spu_0022_at_*.elf")
+               if hashlib.sha256(p.read_bytes()).hexdigest() == HAVOK_ISLAND_IMAGE_SHA256]
+    if len(matches) != 1:
+        raise ValueError("SPU image 22 is not the audited Havok small-island image; re-audit its overlay range")
+    return matches[0].stem
+
+
 def lift_spu() -> None:
     require_elf()
     if not (GENERATED / "spu-images").is_dir():
@@ -147,7 +160,7 @@ def lift_spu() -> None:
         # BLUS30094 Havok's small-island overlay streams mutable work data
         # starting at LS 0x17100. Keep its complete content fingerprint, but
         # limit compiled-code ownership to the preceding range.
-        "--overlay-code-end", "spu_0022_at_00D15F80:3=0x17100")
+        "--overlay-code-end", f"{havok_island_image(GENERATED / 'spu-images')}:3=0x17100")
 
 
 def main() -> None:

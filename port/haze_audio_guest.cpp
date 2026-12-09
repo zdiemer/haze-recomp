@@ -69,8 +69,8 @@ HazeAudioValues profile_values() {
         (int)vm_read32(profile+fields[2]),int((vm_read32(profile+0xd0)&0x20)!=0)};
 }
 void set_widgets(ppu_context* ctx,const HazeAudioValues& values) {
-    for (int i=0;i<3;++i) call(ctx,func_000FFF20,names[i],values[i]);
-    call(ctx,func_00100230,subtitle_name,values[3]);
+    for (int i=0;i<3;++i) call(ctx,func_00102480,names[i],values[i]);  // TODO(01.36): re-audit changed guest function (was func_000FFF20)
+    call(ctx,func_00102888,subtitle_name,values[3]);
 }
 bool same_page() {
     if (vm_read32(0xf48dd4)!=manager || vm_read32(manager+0x48)!=page_context) return false;
@@ -82,8 +82,8 @@ bool same_page() {
     return true;
 }
 uint32_t find_profile(ppu_context* ctx) {
-    if (!player) return (uint32_t)call(ctx,func_004E6F20,vm_read32(0xf48de0),0);
-    const auto user=(uint32_t)call(ctx,func_004D11F0,vm_read32(0xf48c3c),player);
+    if (!player) return (uint32_t)call(ctx,func_004F2168,vm_read32(0xf48de0),0);
+    const auto user=(uint32_t)call(ctx,func_004DC258,vm_read32(0xf48c3c),player);
     return pointer(user) ? vm_read32(user+0xc0) : 0;
 }
 void finish(ppu_context* ctx,bool success,const char* message) {
@@ -103,9 +103,9 @@ void finish(ppu_context* ctx,bool success,const char* message) {
         }
         vm_write32(profile+0xd0,(vm_read32(profile+0xd0)&~0x20u)|(original[3] ? 0x20u : 0));
         set_widgets(ctx,original);
-        call(ctx,func_004D2F90,profile);
+        call(ctx,func_004DDF38,profile);
     }
-    call(ctx,func_00314380,manager,0);
+    call(ctx,func_0031B418,manager,0);  // TODO(01.36): re-audit changed guest function (was func_00314380)
     std::lock_guard lock(state_mutex);
     if (success) state.values=requested_values;
     state.phase=success ? HazeAudioPhase::Applied : HazeAudioPhase::Failed;
@@ -155,8 +155,8 @@ bool haze_audio_guest_open(ppu_context* ctx) {
     }
     profile=find_profile(ctx);
     if (!pointer(profile)) return unavailable("profile");
-    for (int i=0;i<3;++i) widgets[i]=(uint32_t)call(ctx,func_00311248,manager,names[i]);
-    subtitle_widget=(uint32_t)call(ctx,func_00311248,manager,subtitle_name);
+    for (int i=0;i<3;++i) widgets[i]=(uint32_t)call(ctx,func_0031B840,manager,names[i]);
+    subtitle_widget=(uint32_t)call(ctx,func_0031B840,manager,subtitle_name);
     HazeAudioValues values{},defaults{},restored{};
     // Pause widgets can retain template values (100) instead of the saved
     // profile. Initialize through the audited retail loader before snapshotting
@@ -164,15 +164,15 @@ bool haze_audio_guest_open(ppu_context* ctx) {
     const auto expected=profile_values();
     for (unsigned i=0;i<expected.size();++i)
         if (expected[i]<0 || expected[i]>(i==3 ? 1 : 100)) return unavailable("profile audio values");
-    call(ctx,func_00100828,0,0,player,0);
+    call(ctx,func_00102958,0,0,player,0);  // TODO(01.36): re-audit changed guest function (was func_00100828)
     if (!read_values(values) || values!=expected || profile_values()!=expected)
         return unavailable("profile audio initialization");
     // Let the original default-profile loader choose defaults, then restore
     // the current profile before exposing the native page. No profile writes.
-    call(ctx,func_00100828,0,0,player,1);
+    call(ctx,func_00102958,0,0,player,1);  // TODO(01.36): re-audit changed guest function (was func_00100828)
     const bool defaults_ok=read_values(defaults);
-    call(ctx,func_00100828,0,0,player,0);
-    call(ctx,func_00314380,manager,0);
+    call(ctx,func_00102958,0,0,player,0);  // TODO(01.36): re-audit changed guest function (was func_00100828)
+    call(ctx,func_0031B418,manager,0);  // TODO(01.36): re-audit changed guest function (was func_00314380)
     if (!defaults_ok || !read_values(restored) || restored!=values || profile_values()!=expected)
         return unavailable("default profile restoration");
     {
@@ -222,7 +222,7 @@ void haze_audio_guest_tick(ppu_context* ctx) {
     {
         haze_save_settings_arm(true);
         struct SaveScope { ~SaveScope() { haze_save_settings_arm(false); } } save_scope;
-        call(ctx,func_00100300,player);
+        call(ctx,func_001031C0,player);
     }
     const auto after=haze_save_status();
     if (after.ticket==before) { finish(ctx,false,"The game could not start saving. Previous audio settings restored."); return; }

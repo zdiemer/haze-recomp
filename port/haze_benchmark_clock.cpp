@@ -17,8 +17,8 @@
 // Diagnostic frame-locked benchmark ("timedemo"); see docs/benchmark-clock.md.
 // Normal launches set none of these variables and keep the real clocks.
 //
-// The game clock is sys_time_get_system_time: func_0071F028 converts it to
-// seconds and the frame tick (func_0068ECD8) derives each frame's dt from it,
+// The game clock is sys_time_get_system_time: func_0072B790 converts it to
+// seconds and the frame tick (func_0069AA70) derives each frame's dt from it,
 // spinning only while dt < 0. Real time makes the simulation depend on host
 // speed: a faster build reaches scripted events in fewer frames.
 //
@@ -149,7 +149,7 @@ struct Clock {
         return value;
     }
     // Menus and loading take a variable number of frames, and the frame tick
-    // (func_0068ECD8) carries that history as accumulated game time (double at
+    // (func_0069AA70) carries that history as accumulated game time (double at
     // 0x1515318) and a frame counter (0x12B9C18). Restart both at gameplay
     // frame 0 so time- and frame-scheduled game logic agrees across runs.
     void canonicalize_frame_tick() const {

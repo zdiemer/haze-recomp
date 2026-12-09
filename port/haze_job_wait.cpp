@@ -330,14 +330,14 @@ void haze_job_wait_call(ppu_context* ctx) {
     CompletionScope scope(ctx);
     // Preserve the guest duration conversion, completion predicate, and loop.
     // The scoped delay hook only replaces the exact 330 us syscall.
-    func_0068EFC0(ctx);
+    func_0069AD58(ctx);
 }
 
 void haze_job_list_wait_call(ppu_context* ctx) {
     ListWaitScope scope(ctx);
     // 0x477258 keeps its 1 ms step, predicate and loop; only the sleep may end
     // early once every listed slot passes or the guest has a queue to drain.
-    func_0068EFC0(ctx);
+    func_0069AD58(ctx);
 }
 
 bool haze_job_wait_usleep(ppu_context* ctx) {
