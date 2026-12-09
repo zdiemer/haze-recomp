@@ -105,7 +105,7 @@ float read_float(uint32_t address) {
 }
 void update_tabs(ppu_context* ctx) {
     if (!pointer_owned || !pointer_released || !has_menu(active_context)) {
-        func_00095EA8(ctx);
+        func_00099418(ctx);  // TODO(01.36): re-audit changed guest function (was func_00095EA8; vtable DD5408 -> DF5490 slot 0)
         return;
     }
     // This derived tab widget draws with 00098038, but its original input
@@ -114,7 +114,7 @@ void update_tabs(ppu_context* ctx) {
     const auto widget=static_cast<uint32_t>(ctx->gpr[3]);
     auto call=*ctx;
     call.gpr[4]=1;
-    func_002EFC20(&call);
+    func_002F6C50(&call);  // TODO(01.36): re-audit changed guest function (was func_002EFC20)
     if (!call.gpr[3]) { ctx->gpr[3]=0; return; }
     const auto input=vm_read32(active_context+0x170);
     const float x=read_float(input+0x14),y=read_float(input+0x18);
@@ -122,26 +122,26 @@ void update_tabs(ppu_context* ctx) {
     const auto stack=static_cast<uint32_t>(ctx->gpr[1])-0x100;
     const auto iterator=stack+0x80,rect=stack+0xa0,bounds=stack+0xb0;
     call=*ctx; call.gpr[1]=stack; call.gpr[3]=widget; call.gpr[4]=rect;
-    func_002F2978(&call);
+    func_002F99A8(&call);  // TODO(01.36): re-audit changed guest function (was func_002F2978)
     const float top=read_float(rect+4),height=read_float(widget+0x154);
     vm_write32(iterator,0); vm_write32(iterator+4,widget+0x58);
     vm_write32(iterator+8,vm_read32(widget+0x60));
     vm_write32(iterator+12,vm_read32(widget+0xcc));
     for (;;) {
         call=*ctx; call.gpr[1]=stack; call.gpr[3]=iterator;
-        func_00311060(&call);
+        func_00318E18(&call);
         const auto child=static_cast<uint32_t>(call.gpr[3]);
         if (!valid(child)) break;
         if (!(vm_read32(child+0x30)&1) || !vm_read32(child+0x14c)) continue;
         call=*ctx; call.gpr[1]=stack; call.gpr[3]=bounds;
         call.gpr[4]=widget; call.gpr[5]=child; call.fpr[1]=-1.;
-        func_00098038(&call);
+        func_00099DF8(&call);
         if (x<=read_float(bounds) || x>=read_float(bounds+8) || y<=top || y>=top+height)
             continue;
         const auto selected=vm_read32(child+0x28);
         if (selected!=vm_read32(widget+0x158)) {
             call=*ctx; call.gpr[1]=stack; call.gpr[3]=widget; call.gpr[4]=selected;
-            func_00305510(&call);
+            func_0030CFC0(&call);  // TODO(01.36): re-audit changed guest function (was func_00305510)
         }
         ctx->gpr[3]=1;
         return;
