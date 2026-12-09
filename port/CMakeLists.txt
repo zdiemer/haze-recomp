@@ -776,7 +776,7 @@ if(SPU_SOURCES)
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c" ${HAZE_SPU_FLOAT_AVX2_SOURCES}
             APPEND PROPERTY COMPILE_OPTIONS -O2)
     endif()
-    if(NOT HAZE_GUEST_PATCHES)
+    if(NOT HAZE_JOB13_PATCHED)
         # The image-32 particle kernel calls the 01.00 translation by name.
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles_avx2.c"
