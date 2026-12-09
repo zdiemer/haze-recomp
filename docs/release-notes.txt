@@ -1,17 +1,16 @@
-Haze Recomp 0.1.20 for Windows x64
+Haze Recomp 0.1.21 for Windows x64
 
-Smooth mouselook on keyboard and mouse.
+Faster on CPUs without AVX-512.
 
-Fixes:
-- Mouselook no longer moves in coarse steps. The game read mouse input only
-  every ~100 ms at the default 30 FPS cap, so most camera updates got no
-  movement and the next got several updates' worth. Raw mouse input is now
-  read on its own thread, as it arrives.
-- Keys, clicks and window events are handled after every frame instead of
-  every third frame at the 30 FPS cap.
+Performance:
+- CPUs without AVX-512 (most Intel desktop CPUs, and AMD Zen 3 and older)
+  now run the port's native SPU float arithmetic and job code through a new
+  AVX2/FMA path instead of the slow exact fallback. On the carrier deck
+  benchmark, with the AVX2 path forced on a Ryzen 7 9800X3D, frame time went
+  from 19.9 ms to 9.9 ms. Gains on CPUs with smaller caches may be smaller.
+  Results are identical to the AVX-512 path, which is unchanged.
 
-0.1.19 changes (encrypted Redump disc images with a user-supplied disc key)
-and earlier changes are included.
+0.1.20 changes (smooth mouselook) and earlier changes are included.
 
 The hosted release build has not received an interactive gameplay run or a
 fresh Windows installation acceptance test before publication.
