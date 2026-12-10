@@ -1057,7 +1057,7 @@ endif()
 set_property(SOURCE haze_startup_guest.cpp haze_title.cpp haze_guest_pacer.cpp haze_quit_guest.cpp
     haze_vp_upload.cpp haze_job_wait.cpp haze_job_profile.cpp haze_producer_profile.cpp
     haze_bulk_fill.cpp haze_slot_copy.cpp haze_benchmark_clock.cpp haze_camera.cpp
-    haze_audio_guest.cpp haze_menu_pointer.cpp haze_native_menu.cpp haze_menu_guest.cpp haze_player_profile_guest.cpp
+    haze_audio_guest.cpp haze_menu_pointer.cpp haze_native_menu.cpp haze_menu_guest.cpp haze_menu_cleanup.cpp haze_player_profile_guest.cpp
     haze_save_status.cpp haze_img40_native.c haze_img40_native_avx2.c
     haze_img41_native.c haze_img41_native_avx2.c haze_spu_idle.c haze_job0_capture.cpp haze_job0_kernel.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS HAZE_APP_0136=${HAZE_APP_0136})

@@ -1,9 +1,13 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include <cstdint>
 #include <cstring>
 #include <vector>
 
 namespace {
+// The GUI context's widget table (data, count, stride) moved +0x10 in 01.36;
+// see haze_menu_pointer.cpp.
+constexpr uint32_t kContextWidgets=HAZE_APP_ADDRESS(0x1f0u,0x200u);
 struct RemovedRow {
     uint32_t context, parent, widget, flags;
     uint64_t entry;
@@ -17,8 +21,8 @@ bool obsolete(uint32_t widget) {
     return !std::strcmp(name,"fefl_DC_text7") || !std::strcmp(name,"fefl_KS_text45");
 }
 uint32_t resolve(uint32_t context,uint32_t handle) {
-    const auto index=handle>>20, data=vm_read32(context+0x1f0), stride=vm_read32(context+0x1f8);
-    if (!handle || index>=vm_read32(context+0x1f4) || !valid(data) || stride<8 || stride>0x100) return 0;
+    const auto index=handle>>20, data=vm_read32(context+kContextWidgets), stride=vm_read32(context+kContextWidgets+8);
+    if (!handle || index>=vm_read32(context+kContextWidgets+4) || !valid(data) || stride<8 || stride>0x100) return 0;
     const uint64_t slot=uint64_t(data)+uint64_t(index)*stride;
     if (slot+8>=0xc0000000 || vm_read32(slot+4)!=handle) return 0;
     const auto widget=vm_read32(slot);
@@ -28,7 +32,7 @@ uint32_t resolve(uint32_t context,uint32_t handle) {
 
 void haze_menu_cleanup(uint32_t context) {
     if (!valid(context)) return;
-    const auto data=vm_read32(context+0x1f0), stride=vm_read32(context+0x1f8), count=vm_read32(context+0x1f4);
+    const auto data=vm_read32(context+kContextWidgets), stride=vm_read32(context+kContextWidgets+8), count=vm_read32(context+kContextWidgets+4);
     if (!valid(data) || stride<8 || stride>0x100 || count>65536 || uint64_t(data)+uint64_t(stride)*count>=0xc0000000) return;
     // Remove the actual child-list entry, so native layout and keyboard, pad
     // and pointer traversal all see the same compact list. Keep the widget in

@@ -24,11 +24,15 @@ namespace {
 extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 constexpr uint32_t gateway=0xfffe7300;
 // 01.36 (#240): see haze_menu_pointer.cpp. Only the GUI context's fields from
-// +170 moved (+0x10); its +48/+50/+54, the manager, registry, widget, binding
-// and text-component fields are unchanged. The changed guest functions called
-// here differ only in those context offsets and in vtable slots (+8).
+// +170 moved (+0x10); its +48/+50/+54, registry, widget, binding and
+// text-component fields are unchanged. The manager's callback registries moved
+// +4: callbackWithMenu reads +1534 (002F2050), registered by 003165B8. Its
+// byte-identical twin 003166A0 registers into +1530, which 01.36 uses for
+// another command, so the callback never fired. The changed guest functions
+// called here differ only in those offsets and in vtable slots (+8).
 constexpr uint32_t kToc=HAZE_APP_ADDRESS(0xe94ee0u,0xeb6618u);
 constexpr uint32_t kManager=HAZE_APP_ADDRESS(0xf48dd4u,0xf694d4u);
+constexpr uint32_t kMenuCallbacks=HAZE_APP_ADDRESS(0x1530u,0x1534u);
 constexpr uint32_t kPopupPanel=HAZE_APP_ADDRESS(0xde5ca8u,0xe05f38u);
 constexpr uint32_t kContextWidgets=HAZE_APP_ADDRESS(0x1f0u,0x200u);  // data, count, stride
 uint32_t serial=0,registered_manager=0,callback_storage=0;
@@ -228,14 +232,14 @@ bool register_callback(ppu_context* ctx) {
     const auto manager=vm_read32(kManager);
     if (!valid(manager)) return false;
     if (registered_manager==manager) return true;
-    const auto registry=vm_read32(manager+0x1530);
+    const auto registry=vm_read32(manager+kMenuCallbacks);
     if (!valid(registry) || vm_read32(registry+0x26c)>=25) return false;
     if (!callback_storage) callback_storage=call(ctx,HAZE_APP_FUNCTION(func_00455B50, func_00460630),64,0);
     if (!valid(callback_storage)) return false;
     vm_write32(callback_storage,gateway); vm_write32(callback_storage+4,kToc);
     put(callback_storage+8,"pcNativeMenuAction");
     ppu_register_function(gateway,action_callback);
-    call(ctx,HAZE_APP_FUNCTION(func_0030E688, func_003166A0),manager,callback_storage+8,callback_storage);
+    call(ctx,HAZE_APP_FUNCTION(func_0030E688, func_003165B8),manager,callback_storage+8,callback_storage);
     registered_manager=manager; return true;
 }
 void bind(ppu_context* ctx,uint32_t widget,Action action,const char* event="onRelease") {
