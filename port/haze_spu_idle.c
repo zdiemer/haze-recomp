@@ -2,6 +2,7 @@
  * The real translated pop still runs and establishes its reservation/state.
  * Only the retry after AGAIN may park; no guest data or registers are changed.
  */
+#include "haze_app_version.h"
 #include "spu_coherency.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -50,13 +51,21 @@ static uint32_t read_be32(const unsigned char* p)
 #endif
 
 /* Kept separate for predicate/race tests, which use actual coherence wakes. */
+/* Application 01.36 recompiled image 29: the same loop starts at 0x3360 and
+ * holds the descriptor in r82, 4 in r83 and the descriptor + 4 in r80. Its
+ * queue pop gained a stack check but reads the same header and returns the
+ * same codes. */
+#define IDLE_RETURN HAZE_APP_ADDRESS(0x33A4u, 0x338Cu)
+#define IDLE_BASE HAZE_APP_ADDRESS(83, 82)
+#define IDLE_FOUR HAZE_APP_ADDRESS(84, 83)
+#define IDLE_WORD HAZE_APP_ADDRESS(82, 80)
 static int idle_wait_empty_queue(spu_context* ctx)
 {
-    if (!vm_base || !ctx->ls || ctx->image_id != 29 || ctx->pc != 0x33A4 ||
+    if (!vm_base || !ctx->ls || ctx->image_id != 29 || ctx->pc != IDLE_RETURN ||
         ctx->gpr[3]._u32[0] != 0x80410901u ||
         (ctx->int_enable && (ctx->event_mask & ctx->event_status))) return 0;
-    uint32_t base = ctx->gpr[83]._u32[0];
-    if (ctx->gpr[84]._u32[0] != 4 || ctx->gpr[82]._u32[0] != base + 4 ||
+    uint32_t base = ctx->gpr[IDLE_BASE]._u32[0];
+    if (ctx->gpr[IDLE_FOUR]._u32[0] != 4 || ctx->gpr[IDLE_WORD]._u32[0] != base + 4 ||
         (base & 127u) || base > SPU_LS_SIZE - 128) return 0;
     /* The audited caller rotates descriptor word +4 into EA's low word;
      * rotqmbyi -4 supplies its zero high word. Callee saves r80..r87. */

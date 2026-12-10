@@ -53,6 +53,31 @@ PORTS = {
     'guest-pacer': (('00680FA0',), ()),
     'save-status': (('00721F48', '007222B0'), ()),
     'audio-tick': (('00680FA0',), ()),
+    'job-wait': (('00682068', '006820B0', '00682538', '0068EFC0', '0071EFE8', '0071F648', '0071F6F0'), ()),
+    'job-dispatch-trace': (('00682100', '00682538', '00682648', '00682900', '007E56E0'), ()),
+    'slot-copy': (('00682648', '00C07078'), ()),
+    'bulk-fill': (('00C11EA8', '00682648'), ()),
+    'job-list-wait': (('004771A0', '00477258'), ()),
+    'producer-profile': (('00680FA0', '006869F0'), ()),
+    'vp-upload': (('0072C368',), ()),
+    # The view update calls the projection builder 00689550 with the angle the
+    # hook returns; 00684420, which builds the frustum from the result, changed
+    # but is downstream of the hook.
+    'field-of-view': (('00684CB0',), ('00689550',)),
+    # The hook's inserted TOC-7BF8 / -7FD4 lookup reaches the same projection
+    # slot in 01.36 (table E59A34, slot 1440770; data map).
+    'field-of-view-visor': (('0013E830',), ()),
+    'menu-input': (('002E0DD8', '0031B9C0', '002F69D8', '00301C18'), ()),
+    'menu-pages': (('00319C68',), ()),
+    'menu-material': (('002F1538',), ()),
+    'menu-lifetime': (('00317300',), ()),
+}
+
+# Targets a patch only reads, from a companion source (scripts/patch.py
+# --caller-source / --memmove-source): the raw lifted module, not the chain.
+READS = {
+    'bulk-fill': ('00682648',),
+    'slot-copy': ('00C07078',),
 }
 
 # Targets that changed in 01.36, ported by hand: 01.00 address -> 01.36
@@ -65,6 +90,11 @@ HAND = {
     # and the common frame boundary are unchanged.
     'guest-pacer': {'00680FA0': '0068CDD8'},
     'audio-tick': {'00680FA0': '0068CDD8'},
+    'producer-profile': {'00680FA0': '0068CDD8'},
+    'vp-upload': {'0072C368': '00738E50'},
+    'menu-input': {'0031B9C0': '00323E50', '002F69D8': '002FE308'},
+    'menu-pages': {'00319C68': '003220C0'},
+    'menu-lifetime': {'00317300': '0031F360'},
     # The save worker: instruction scheduling only.
     'save-status': {'007222B0': '0072EA00'},
 }
@@ -131,12 +161,14 @@ def stubs(root: Path) -> dict[str, str]:
 def aligned_pairs(old: str, new: str, same_function, same_entry, verified) -> tuple[list[tuple[str, str]], int]:
     """Address pairs from the lines that match apart from address tokens, and
     the number of lines that do not (a hand-audited target). A line whose call
-    targets are not counterparts counts as changed."""
+    targets are not counterparts counts as changed, and so does one whose
+    pairs contradict others: lines with calls, checked against the function
+    map, are taken first, then the rest only where consistent with them."""
     old_lines, new_lines = old.split('\n'), new.split('\n')
     shape = lambda line: port.TOKEN.sub('#', line)  # noqa: E731
     matcher = difflib.SequenceMatcher(None, [shape(x) for x in old_lines],
                                       [shape(x) for x in new_lines], autojunk=False)
-    found, changed = [], 0
+    candidates, changed = [], 0
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag != 'equal':
             changed += max(i2 - i1, j2 - j1)
@@ -146,6 +178,18 @@ def aligned_pairs(old: str, new: str, same_function, same_entry, verified) -> tu
             small = [(x, y) for x, y in line if x != y and x.startswith('0x') and int(x, 16) < 0x10000]
             if all(same_function(x[5:], y[5:]) for x, y in line if x.startswith('func_')) \
                     and same_entry(a, b) and all(p in verified for p in small):
+                candidates.append(line)
+            else:
+                changed += 1
+    forward, inverse = dict(verified), {b: a for a, b in verified}
+    found = []
+    for calls in (True, False):
+        for line in candidates:
+            if any(x.startswith('func_') for x, _ in line) != calls:
+                continue
+            if all(forward.get(x, y) == y and inverse.get(y, x) == x for x, y in line):
+                forward.update(line)
+                inverse.update((y, x) for x, y in line)
                 found.extend(line)
             else:
                 changed += 1
@@ -249,21 +293,39 @@ def main() -> int:
     missing = (set(PORTS) | set(HAND)) - set(ORDER)
     if missing:
         raise ValueError(f'add {", ".join(sorted(missing))} to ORDER')
-    # Each module as the build sees it: earlier ported patches already applied.
+    # Each module as the build sees it, in both versions: earlier patches
+    # already applied.
     current: dict[str, str] = {}
+    old_current: dict[str, str] = {}
 
     def module_text(module_name: str) -> str:
         return current.setdefault(module_name, read(args.new_lift, module_name))
 
+    def old_module_text(module_name: str) -> str:
+        return old_current.setdefault(module_name, read(args.old_lift, module_name))
+
+    # A hand-ported function's address pairs, from its first port. A later
+    # patch on the same function sees it instrumented by earlier patches, which
+    # is not re-aligned: their inserted lines would pair by shape alone.
+    hand_pairs: dict[tuple[str, str], tuple[list[tuple[str, str]], int]] = {}
+
     for name in (n for n in ORDER if n in PORTS):
         targets, evidence = PORTS[name]
         functions, forward, inverse = {}, {}, {}
+        reads = READS.get(name, ())
         for old in targets:
             hand = HAND.get(name, {}).get(old)
             entry = {'new': hand, 'status': 'changed'} if hand else counterpart(old, f'{name} target')
-            old_body = body(read(args.old_lift, old_modules[old]), old)
-            new_body = body(module_text(new_modules[entry['new']]), entry['new'])
-            if hand:
+            if old in reads:
+                old_body = body(read(args.old_lift, old_modules[old]), old)
+                new_body = body(read(args.new_lift, new_modules[entry['new']]), entry['new'])
+            else:
+                old_body = body(old_module_text(old_modules[old]), old)
+                new_body = body(module_text(new_modules[entry['new']]), entry['new'])
+            if hand and (old, hand) in hand_pairs:
+                first, changed_lines = hand_pairs[old, hand]
+                found = sorted(port.with_constants(dict(first)).items())
+            elif hand:
                 verified = entry_pairs(old_body, new_body)
                 found, changed_lines = aligned_pairs(old_body, new_body, same_function,
                                                      entries(old_body, new_body), set(verified))
@@ -273,7 +335,7 @@ def main() -> int:
             for a, b in found:
                 if forward.setdefault(a, b) != b or inverse.setdefault(b, a) != a:
                     raise ValueError(f'{name}: address {a} -> {b} is not one-to-one across targets')
-            if hand:
+            if hand and (old, hand) not in hand_pairs:
                 # A 01.36-only token that equals a 01.00 address would be
                 # mapped on the way back. Give it a marked stand-in.
                 paired = {b for _, b in found}
@@ -285,6 +347,7 @@ def main() -> int:
                         found.append((stand_in, token))
                         forward[stand_in] = token
                         inverse[token] = stand_in
+                hand_pairs[old, hand] = (found, changed_lines)
             changed = sorted({(a, b) for a, b in found if a != b})
             mapping, reverse = dict(changed), {b: a for a, b in changed}
             ported = port.substitute(new_body, reverse)
@@ -298,6 +361,8 @@ def main() -> int:
             record = {'new': entry['new'], 'module': new_modules[entry['new']],
                       'status': entry['status'], 'old_sha256': port.digest(ported),
                       'new_sha256': port.digest(new_body), 'pairs': [list(p) for p in changed]}
+            if old in reads:
+                record['read'] = True
             if hand:
                 # Audited by hand: the patch module lists old_sha256 as an
                 # accepted body; these lines differ from 01.00 beyond addresses.
@@ -309,6 +374,7 @@ def main() -> int:
                     (args.review / f'{name}-{old}.diff').write_text('\n'.join(difflib.unified_diff(
                         old_body.split('\n'), ported.split('\n'), f'01.00 func_{old}',
                         f'01.36 func_{entry["new"]} in 01.00 addresses', lineterm='')) + '\n')
+                    (args.review / f'{name}-{old}.ported.txt').write_text(ported, encoding='ascii')
             functions[old] = record
         record = {'functions': functions}
         if evidence:
@@ -318,22 +384,37 @@ def main() -> int:
 
         # Run the audited transform through the port on each 01.36 module.
         module = importlib.import_module('patches.patch_' + name.replace('-', '_'))
-        for module_name in sorted({f['module'] for f in functions.values()}):
+        new_reads = tuple(read(args.new_lift, functions[old]['module']) for old in reads)
+        for module_name in sorted({f['module'] for f in functions.values() if not f.get('read')}):
             source = module_text(module_name)
             loaded = {'patches': {name: record}}
             original_load, port.load = port.load, lambda version: loaded
             try:
-                result = port.apply(name, VERSION, source, module.patch)
+                result = port.apply(name, VERSION, source, module.patch, module=module_name, reads=new_reads)
             finally:
                 port.load = original_load
             if result == source:
                 raise ValueError(f'{name}: no change on {module_name}')
             current[module_name] = result
+            stale = {a for f in functions.values() for a, b in f['pairs'] if a != b and a.startswith('0x')}
+            left = (set(port.TOKEN.findall(result)) - set(port.TOKEN.findall(source))) & stale
+            if left:
+                raise ValueError(f'{name}: inserted code on {module_name} keeps 01.00 address(es) '
+                                 f'{", ".join(sorted(left))}')
             names = re.compile(r'\b(?:func|loc)_[0-9A-F]{8}\b')
             introduced = set(names.findall(result)) - set(names.findall(source))
             for token in sorted(introduced):
                 if not token.startswith('func_') or token[5:] not in defined | declared:
                     raise ValueError(f'{name}: ported code names {token}, absent from {VERSION}')
+        # The same patch on the 01.00 chain, for later patches' 01.00 bodies.
+        old_reads = tuple(read(args.old_lift, old_modules[old]) for old in reads)
+        groups: dict[str, list[str]] = {}
+        for old in targets:
+            if old not in reads:
+                groups.setdefault(old_modules[old], []).append(old)
+        for module_name, present in groups.items():
+            split = {'addresses': tuple(present)} if len(groups) > 1 else {}
+            old_current[module_name] = module.patch(old_module_text(module_name), *old_reads, **split)
         print(f'{name}: {len(functions)} function(s), '
               f'{sum(len(f["pairs"]) for f in functions.values())} address pair(s)')
 

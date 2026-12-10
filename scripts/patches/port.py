@@ -16,9 +16,21 @@ Applying a patch on 01.36 then runs the audited 01.00 transform unchanged:
    between the regions must come through the patch unchanged.
 
 Code the patch inserts is mapped too, so its 01.00 labels and call targets
-become the 01.36 ones. Anything else the patch depends on (structure offsets,
+become the 01.36 ones, as do 8-digit constants naming a mapped function (the
+guest addresses a profiling scope records). A patch may prepend `#include` lines to the module.
+
+Some patches also read a second module (`--caller-source`, `--memmove-source`
+in scripts/patch.py) to check a function they rely on; such targets are
+recorded with `"read": true` and that source is ported in as well. A patch
+whose targets moved into different 01.36 modules runs once per module on the
+targets there; its transform then receives them as `addresses`. Anything else the patch depends on (structure offsets,
 data the native side reads) is recorded as evidence by the generator and
 reviewed by hand; this module only moves addresses.
+
+SPU images keep their registration index in 01.36 but are lifted under names
+that carry their new load address (SPU_IMAGES). An SPU patch listed in
+SPU_PORTED runs on the image renamed to its 01.00 name, and the result is
+renamed back; the patch's own digest checks name the 01.36 images they accept.
 """
 from __future__ import annotations
 
@@ -33,8 +45,37 @@ VERSIONS = {'01.00': None, '01.36': 'port_0136.json'}
 # Address-bearing tokens in the lifted text. Suffixes such as ULL stay outside.
 TOKEN = re.compile(r'\b(?:func|loc)_[0-9A-F]{8}\b|\b0x[0-9A-Fa-f]+')
 
-# Transforms that do not read the lifted PPU code.
-VERSION_INDEPENDENT = frozenset({'savedata'})
+# Transforms that do not read the lifted PPU code, or (stack-saves) analyse
+# every module generically without audited addresses or digests.
+VERSION_INDEPENDENT = frozenset({'savedata', 'stack-saves'})
+
+# Transforms of lifted SPU images (scripts/patch.py REGISTRATIONS).
+SPU_PATCHES = frozenset({'img32-particles', 'img40-native', 'img41-native', 'img42-native', 'job0-capture',
+                         'job0-kernel', 'job13-native', 'native-cursor', 'spu-idle', 'spu-triplet-copy'})
+# Each 01.00 image a patch reads, and its name in a later version's lift
+# (same registration index).
+SPU_IMAGES = {
+    '01.36': {
+        'spu_0028_at_00EC7980': 'spu_0028_at_00EE9100',
+        'spu_0029_at_00EC9A80': 'spu_0029_at_00EEB200',
+        'spu_0031_at_00ECEC00': 'spu_0031_at_00EF0900',
+        'spu_0039_at_00F1C100': 'spu_0039_at_00F3C880',
+        'spu_0040_at_00F21800': 'spu_0040_at_00F42000',
+        'spu_0041_at_00F2E380': 'spu_0041_at_00F4EB00',
+    },
+}
+# SPU patches re-audited on each version's images. The 01.36 job images were
+# recompiled, so most hot functions changed and need their kernels re-derived.
+SPU_PORTED = {'01.36': frozenset({'img40-native', 'img41-native', 'img42-native', 'job0-capture',
+                                   'job0-kernel', 'job13-native', 'native-cursor', 'spu-idle',
+                                   'spu-triplet-copy'})}
+
+
+def spu_names(text: str, version: str) -> str:
+    """`text` with 01.00 SPU image names replaced by this version's."""
+    for old, new in SPU_IMAGES.get(version, {}).items():
+        text = text.replace(old, new)
+    return text
 
 
 def entry(name: str) -> str:
@@ -74,12 +115,15 @@ class Port:
     def __init__(self, functions: dict[str, dict]):
         self.functions = functions
 
-    def port_in(self, source: str) -> tuple[str, list[str]]:
+    def port_in(self, source: str, read: bool = False) -> tuple[str, list[str]]:
         """Return the source with every present target in its 01.00 form, and
         the 01.00 names of the targets found. A target that is present but
-        does not match its recorded 01.36 body fails closed."""
+        does not match its recorded 01.36 body fails closed. `read` selects
+        the read-only targets of a companion source instead of patched ones."""
         spans = []
         for old, record in self.functions.items():
+            if bool(record.get('read')) != read:
+                continue
             head = entry(record['new'])
             if head not in source:
                 continue
@@ -104,11 +148,14 @@ class Port:
         out.append(source[cursor:])
         return ''.join(out), found
 
-    def port_out(self, ported: str, patched: str, found: list[str]) -> str:
+    def port_out(self, ported: str, patched: str, found: list[str], seen: list[str] = ()) -> str:
         """Map the patched target regions back to the new version's addresses.
 
-        `ported` is port_in's output and `patched` the patch's output. Text
-        between target regions must be unchanged; adjacent regions merge."""
+        `ported` is port_in's output and `patched` the patch's output; `seen`
+        are read targets whose addresses inserted code may name (a call
+        site's return address, say). Text
+        between target regions must be unchanged, apart from `#include` lines
+        prepended to the module; adjacent regions merge."""
         spans = sorted(bounds(ported, old) for old in found)
         merged: list[list[int]] = []
         for start, end in spans:
@@ -119,13 +166,18 @@ class Port:
         gaps = [ported[:merged[0][0]]]
         gaps += [ported[a[1]:b[0]] for a, b in zip(merged, merged[1:])]
         gaps.append(ported[merged[-1][1]:])
-        if not patched.startswith(gaps[0]) or not patched.endswith(gaps[-1]):
+        head = patched.find(gaps[0])
+        prefix, patched = patched[:max(head, 0)], patched[max(head, 0):]
+        if head < 0 or any(not line.startswith('#include ') for line in prefix.splitlines()):
+            raise ValueError('patch changed text outside its ported functions')
+        if not patched.endswith(gaps[-1]):
             raise ValueError('patch changed text outside its ported functions')
         forward: dict[str, str] = {}
-        for old in found:
+        for old in (*found, *seen):
             for old_token, new in self.functions[old]['pairs']:
                 if forward.setdefault(old_token, new) != new:
                     raise ValueError(f'conflicting address map for {old_token}')
+        forward = with_constants(forward)
         out, cursor = [gaps[0]], len(gaps[0])
         tail_start = len(patched) - len(gaps[-1])
         for gap in gaps[1:-1]:
@@ -135,7 +187,16 @@ class Port:
             out.extend((substitute(patched[cursor:position], forward), gap))
             cursor = position + len(gap)
         out.extend((substitute(patched[cursor:tail_start], forward), gaps[-1]))
-        return ''.join(out)
+        return prefix + ''.join(out)
+
+
+def with_constants(forward: dict[str, str]) -> dict[str, str]:
+    """Add `0xXXXXXXXX` for every mapped `func_XXXXXXXX`, unless already mapped."""
+    out = dict(forward)
+    for old, new in forward.items():
+        if old.startswith('func_'):
+            out.setdefault('0x' + old[5:], '0x' + new[5:])
+    return out
 
 
 def supports(name: str, version: str) -> bool:
@@ -143,17 +204,32 @@ def supports(name: str, version: str) -> bool:
     table = load(version)
     if table is None or name in VERSION_INDEPENDENT:
         return True
+    if name in SPU_PATCHES:
+        return name in SPU_PORTED.get(version, ())
     return 'functions' in table['patches'].get(name, {})
 
 
-def apply(name: str, version: str, source: str, transform) -> str:
+def apply(name: str, version: str, source: str, transform, module: str | None = None,
+          reads: tuple[str, ...] = ()) -> str:
     """Run `transform` (the audited patch) on `source` for `version`.
 
+    `module` is the source's lifted module name (ppu_recomp_NNN.cpp) and
+    `reads` the companion sources the transform takes as further arguments.
     Returns the source unchanged, with a note, when the patch has no port to
     this version: such builds lack that behaviour until it is ported."""
     table = load(version)
     if table is None or name in VERSION_INDEPENDENT:
-        return transform(source)
+        return transform(source, *reads)
+    if name in SPU_PATCHES:
+        if not supports(name, version):
+            print(f'{name}: not ported to {version}; image left unpatched')
+            return source
+        images = SPU_IMAGES[version]
+        if any(old in source for old in images):
+            raise ValueError(f'{name}: a 01.00 image name already appears in the {version} image')
+        for old, new in images.items():
+            source = source.replace(new, old)
+        return spu_names(transform(source, *reads), version)
     record = table['patches'].get(name)
     if record is None:
         print(f'{name}: not ported to {version}; module left unpatched')
@@ -165,9 +241,22 @@ def apply(name: str, version: str, source: str, transform) -> str:
             raise ValueError(f'{name}: func_{check["function"]} changed; re-audit')
         print(f'{name}: not needed on {version}: {check["reason"]}')
         return source
-    port = Port(record['functions'])
+    functions = record['functions']
+    port = Port(functions)
     ported, found = port.port_in(source)
-    missing = sorted(set(record['functions']) - set(found))
+    read_found = []
+    ported_reads = []
+    for text in reads:
+        text, present = port.port_in(text, read=True)
+        ported_reads.append(text)
+        read_found += present
+    patched = [old for old, f in functions.items() if not f.get('read')]
+    here = [old for old in patched if module is None or functions[old]['module'] == module]
+    missing = sorted((set(here) - set(found)) | ({o for o, f in functions.items() if f.get('read')}
+                                                 - set(read_found)))
     if missing:
         raise ValueError(f'{name}: ported targets missing from this module: {", ".join(missing)}')
-    return port.port_out(ported, transform(ported), found)
+    if set(found) != set(patched):
+        # The targets moved into different modules; patch this module's share.
+        return port.port_out(ported, transform(ported, *ported_reads, addresses=tuple(found)), found, read_found)
+    return port.port_out(ported, transform(ported, *ported_reads), found, read_found)

@@ -1,4 +1,6 @@
 #include "haze_save_status.h"
+#include "haze_app_version.h"
+#include "haze_profile_transaction.h"
 #include <mutex>
 #include <cstdio>
 #include <deque>
@@ -14,6 +16,10 @@ void haze_save_settings_arm(bool armed) { settings_armed=armed; }
 extern "C" int haze_save_is_settings(void) {
     std::lock_guard lock(mutex); return status.busy && status.settings;
 }
+extern "C" int haze_save_is_profile_stat(uint32_t descriptor) {
+    // 00721070 (01.36: 0072D7C0, relocated).
+    return descriptor==HAZE_APP_ADDRESS(0xe71a58u,0xe926d8u);
+}
 HazeSaveStatus haze_save_status() {
     std::lock_guard lock(mutex); return status;
 }
@@ -26,7 +32,8 @@ HazeSaveStatus haze_save_status(uint64_t ticket) {
 uint64_t haze_save_begin(uint32_t worker) {
     // The common launcher also starts load workers. Only observe the audited
     // save worker descriptor; do not reinterpret load completion as a save.
-    if (worker!=0xe71ac8) return 0;
+    // Worker 007222B0 (01.36: 0072EA00).
+    if (worker!=HAZE_APP_ADDRESS(0xe71ac8u,0xe92748u)) return 0;
     std::lock_guard lock(mutex);
     if (sealed || status.busy) return HAZE_SAVE_REJECTED;
     if (status.ticket) { history.push_back(status); if (history.size()>16) history.pop_front(); }

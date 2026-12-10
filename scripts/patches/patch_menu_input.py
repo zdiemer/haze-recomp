@@ -7,6 +7,15 @@ DIGESTS = {
     '002F69D8': '39d7411e78df3e06b757b6dfdba30c903b2b21cfbf873fae8b707b5f2992a842',
     '00301C18': '796f27b839e9ec717c38388f6f6052fd49c6e27db8ad92f2b00627095222c658',
 }
+# 01.36 (#240), in 01.00 addresses (scripts/patches/port_0136.json). The GUI
+# context grew by 0x10 (+170 -> +180, +284 -> +294) and two vtables by one or
+# two slots; both functions keep their arguments, registers and the labels the
+# edits use. The pointer-confirm section of 002F69D8 differs only in those
+# offsets and one callee.
+DIGESTS_0136 = {
+    '0031B9C0': 'e8022c6bfa4f2f97ca03a6d808d9aa8d81cad7c37c2741c4982671a86c37102f',
+    '002F69D8': 'ca4cfa5786ab75f05808c199e34561623077dd3c41b1936dbd66c8d14d9ca2d7',
+}
 
 
 def patch(source):
@@ -17,7 +26,7 @@ def patch(source):
         begin = source.index(entry)
         end = source.index('\nvoid ', begin + len(entry))
         body = source[begin:end]
-        if hashlib.sha256(body.encode()).hexdigest() != digest:
+        if hashlib.sha256(body.encode()).hexdigest() not in (digest, DIGESTS_0136.get(name)):
             raise ValueError(f'GUI function {name} changed; audit before patching')
         if name == '00301C18':
             # The draw routine stores an already normalized thumb width at

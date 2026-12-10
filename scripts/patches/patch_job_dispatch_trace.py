@@ -41,9 +41,12 @@ DISPATCH_BEGIN = guarded(
 DISPATCH_END = guarded('        }\n')
 
 
-def patch(source):
+def patch(source, addresses=tuple(DIGESTS)):
+    """`addresses` selects the boundaries in this module: on 01.36 the kernel
+    entry (007E56E0) is in another module (scripts/patches/port.py)."""
     bodies = {}
-    for address, digest in DIGESTS.items():
+    for address in addresses:
+        digest = DIGESTS[address]
         start = source.index(f'void func_{address}(ppu_context* ctx) {{')
         end = source.index('\nvoid ', start + 10)
         body = source[start:end]

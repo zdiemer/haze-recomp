@@ -9,6 +9,21 @@ from pathlib import Path
 
 PREFIX = 'spu_0029_at_00EC9A80_spu_func_'
 IMAGE_DIGEST = '6e580aa73e066ebc0b5736b14782b67ff8a9ed83af107629cb2342d7f2d8286b'
+# Application 01.36's image 30, renamed to the 01.00 image by
+# scripts/patches/port.py. The compute loops at 0x3410 and 0x3710 run the same
+# operations as 0x3408 and 0x36F0, rescheduled with other registers; the
+# kernels are generated from these bodies (job0_simd.py). 0x3F48 has no
+# counterpart, so 01.36 captures the two kernel sites only.
+IMAGE_DIGEST_0136 = 'f79bc8b1d4a9a989a727bf8d9f62d07fb79a2eb15294cd053102e8026088dd60'
+SITES_0136 = {'00003408': '00003410', '000036F0': '00003710'}
+
+
+def sites(source):
+    """{01.00 site: this image's site} for an audited image, else None."""
+    digest = hashlib.sha256(source.encode()).hexdigest()
+    if digest == IMAGE_DIGEST:
+        return {pc: pc for pc in ('00003408', '000036F0', '00003F48')}
+    return dict(SITES_0136) if digest == IMAGE_DIGEST_0136 else None
 
 
 def body(source, address):

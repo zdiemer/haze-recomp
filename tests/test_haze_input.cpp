@@ -82,12 +82,12 @@ uint8_t vm_read8(uint64_t address) { return uint8_t(guest_memory[address]); }
 void vm_write32(uint64_t address,uint32_t value) { guest_memory[address]=value; }
 void vm_write8(uint64_t address,uint8_t value) { guest_memory[address]=value; }
 extern "C" void ppu_register_function(uint64_t,void (*)(ppu_context*)) {}
-void func_00099418(ppu_context*) {}
-void func_002F6C50(ppu_context*) {}
-void func_002F99A8(ppu_context*) {}
-void func_00318E18(ppu_context*) {}
-void func_00099DF8(ppu_context*) {}
-void func_0030CFC0(ppu_context*) {}
+void func_00095EA8(ppu_context*) {}
+void func_002EFC20(ppu_context*) {}
+void func_002F2978(ppu_context*) {}
+void func_00311060(ppu_context*) {}
+void func_00098038(ppu_context*) {}
+void func_00305510(ppu_context*) {}
 extern "C" void cellPad_set_host_input_callback(CellPadHostInputCallback,void*) {}
 extern "C" void cellSail_set_host_playback_callback(CellSailHostPlaybackCallback,void*) {}
 extern "C" void rsx_live_draw_content_rect(uint32_t w,uint32_t h,uint32_t rect[4]) { rect[0]=rect[1]=0; rect[2]=w; rect[3]=h; }

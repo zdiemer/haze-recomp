@@ -48,6 +48,8 @@ static std::string get(const disk::path& p) {
 static bool settings=true,extra_write,change_metadata,skip_metadata,external_change;
 static int callback_result,legacy_calls;
 extern "C" int haze_save_is_settings(void) { return settings; }
+// haze_save_status.cpp; the 01.00 descriptor, as in test_haze_save_status.cpp.
+extern "C" int haze_save_is_profile_stat(uint32_t descriptor) { return descriptor==0xe71a58u; }
 static s32 process_file_op(const char*,CellSaveDataFileSet*);
 static void write_param_sfo(const char*,const CellSaveDataSystemFileParam*);
 static void build_save_path(char* out,size_t count,const char* name) {

@@ -1,4 +1,5 @@
 #include "haze_producer_profile.h"
+#include "haze_app_version.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -223,7 +224,7 @@ frame_scope::frame_scope(unsigned guest_thread, std::uint64_t toc,
     std::uint32_t guest_ea, std::uint64_t generation,
     const scope* parent) noexcept {
     // Avoid even the cached environment read on unrelated PPU threads.
-    if (guest_thread != 1 || toc != 0xE94EE0)
+    if (guest_thread != 1 || toc != HAZE_APP_ADDRESS(0xE94EE0u, 0xEB6618u))
         return;
     begin(0, parent, generation, guest_ea, 0, 0);
 }

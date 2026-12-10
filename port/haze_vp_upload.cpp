@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "ppu_native_memory.h"
 #include "haze_vp_packets.h"
 #include <atomic>
@@ -58,7 +59,7 @@ Mode& mode() { static Mode value; return value; }
 // This implementation preserves even the loop's scratch registers so the
 // unchanged continuation has the same complete architectural boundary state.
 bool haze_vp_upload_native(ppu_context* ctx) {
-    if(ctx->thread_id!=1 || ctx->gpr[2]!=0xE94EE0 || !ctx->ctr || ctx->ctr>64 ||
+    if(ctx->thread_id!=1 || ctx->gpr[2]!=HAZE_APP_ADDRESS(0xE94EE0,0xEB6618) || !ctx->ctr || ctx->ctr>64 ||
        ctx->ctr!=ctx->gpr[31] || ctx->gpr[3]!=0x00800B80 ||
        ctx->gpr[4]!=ctx->gpr[23] || ctx->gpr[4]>UINT32_MAX || ctx->gpr[29]>UINT32_MAX ||
        !ppu_native_memory_available()) return false;

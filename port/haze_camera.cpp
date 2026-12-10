@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "haze_camera.h"
 #include "haze_benchmark_clock.h"
 #include "haze_input.h"
@@ -185,7 +186,7 @@ void update_look(ppu_context* ctx) {
     auto& benchmark=camera_benchmark();
     bool benchmark_applied=false;
 #endif
-    if (controls && vm_read32(controls)==0x00dd9f78) {
+    if (controls && vm_read32(controls)==HAZE_APP_ADDRESS(0x00dd9f78u,0x00dfa120u)) {
         double x=0,y=0,speed=0; bool invert=false;
         if (haze_input_take_mouse(x,y,speed,invert) &&
             haze_menu_gameplay_allowed() && vm_read8(motor+0xa0)) {
@@ -211,7 +212,7 @@ void update_look(ppu_context* ctx) {
             benchmark_applied=benchmark.apply(motor);
 #endif
     }
-    func_00255348(ctx);  // TODO(01.36): re-audit changed guest function (was func_0024D3A0)
+    HAZE_APP_FUNCTION(func_0024D3A0, func_00253D70)(ctx);
 #ifdef _WIN32
     if (benchmark_applied) benchmark.audit(motor);
 #endif
@@ -230,13 +231,17 @@ void haze_camera_initialize() {
     // BLUS30094 01.00: virtual character-look update, BEFORE camera/aim matrices
     // are built. Direct calls to this function are absent in this title's lift.
     // Refuse a different layout instead of writing guessed object offsets.
-    if (vm_read32(0x24d3a0)!=0x7d800026 ||
-        vm_read32(0x24d3a4)!=0xf821fed1 ||
-        vm_read32(0x24dd70)!=0xd09f00ac ||
-        vm_read32(0xde0c14)!=0xe499f0 || vm_read32(0xe499f0)!=0x24d3a0) {
+    // 01.36 (#240): the same update at 253D70 (vtable slot E00E84), with the
+    // same motor fields; its float constants and registers were reassigned.
+    constexpr uint32_t look=HAZE_APP_ADDRESS(0x24d3a0u,0x253d70u);
+    constexpr uint32_t descriptor=HAZE_APP_ADDRESS(0xe499f0u,0xe6a4c8u);
+    if (vm_read32(look)!=0x7d800026 ||
+        vm_read32(look+4)!=0xf821fed1 ||
+        vm_read32(HAZE_APP_ADDRESS(0x24dd70u,0x254750u))!=0xd09f00ac ||
+        vm_read32(HAZE_APP_ADDRESS(0xde0c14u,0xe00e84u))!=descriptor || vm_read32(descriptor)!=look) {
         std::fprintf(stderr,"[input] Native mouse camera hook unavailable: unsupported Haze layout\n");
         return;
     }
-    ppu_register_function(0x24d3a0,update_look);
+    ppu_register_function(look,update_look);
     std::fprintf(stderr,"[input] Native mouse camera hook installed (distance-based rotation)\n");
 }

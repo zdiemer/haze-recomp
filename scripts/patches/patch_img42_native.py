@@ -6,9 +6,10 @@ it. FUNCTIONS lists the functions that run as host code from entry to return
 instead (port/haze_img42_native.c). -SpuNativeValidate builds compare each
 with the translation.
 """
+import hashlib
 import re
 
-from .patch_spu_triplet_copy import patch as patch_triplet
+from .patch_spu_triplet_copy import IMAGE_DIGEST_0136, patch as patch_triplet
 
 PREFIX = 'spu_0041_at_00F2E380_spu_func_'
 
@@ -23,6 +24,12 @@ FUNCTIONS = {
     # a missing one).
     0x38D8: ('haze_img42_record_hit', 'HAZE_IMG42_RECORD_HIT_STACK', False),
 }
+# Application 01.36's image 42 (IMAGE_DIGEST_0136): 0x4E08 and 0x4CE8 are the
+# same code and registers 0x28 bytes later, as are their callees elsewhere;
+# 0x38D8 has not moved, and the functions it reaches differ only in the
+# operand order of adds. Callers read the same registers afterwards
+# (scripts/spu_liveness.py).
+MOVED_0136 = {0x4E08: 0x4E30, 0x4CE8: 0x4D10}
 
 
 def replace_function(source, address, native, stack, r3_word):
@@ -45,6 +52,7 @@ def replace_function(source, address, native, stack, r3_word):
 
 
 def patch(source):
+    moved = MOVED_0136 if hashlib.sha256(source.encode()).hexdigest() == IMAGE_DIGEST_0136 else {}
     source = patch_triplet(source)
     anchor = '#include "spu_helpers.h"\n'
     if source.count(anchor) != 1:
@@ -52,5 +60,5 @@ def patch(source):
     source = source.replace(anchor, anchor + '#include "haze_img42_native.h"\n'
                             '#include "haze_spu_region.h"\n', 1)
     for address, (native, stack, r3_word) in FUNCTIONS.items():
-        source = replace_function(source, address, native, stack, r3_word)
+        source = replace_function(source, moved.get(address, address), native, stack, r3_word)
     return source

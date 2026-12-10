@@ -10,10 +10,14 @@
  * original step still constructs the rounding state and all scratch registers.
  * Hook only after image32 EB10 initializes its quotient, counter and bit mask.
  * No guest memory, floating-point state, queues or publication are touched. */
+/* The patched image says where its borrow shuffle is (patch_job13_native.py). */
+#ifndef HAZE_JOB13_BORROW_SHUFFLE
+#define HAZE_JOB13_BORROW_SHUFFLE 0xf2e0u
+#endif
 static inline bool haze_job13_native_divide_prefix(spu_context* ctx) {
     static const uint8_t borrow_shuffle[16]={4,5,6,7,0xc0,0xc0,0xc0,0xc0,
                                            12,13,14,15,0xc0,0xc0,0xc0,0xc0};
-    if (memcmp(ctx->ls+0xf2e0,borrow_shuffle,sizeof borrow_shuffle)) return false;
+    if (memcmp(ctx->ls+HAZE_JOB13_BORROW_SHUFFLE,borrow_shuffle,sizeof borrow_shuffle)) return false;
     for (unsigned i=0;i<4;++i)
         if (ctx->gpr[10]._u32[i] || ctx->gpr[12]._u32[i]) return false;
     if (ctx->gpr[11]._u32[0]!=0x10000000u || ctx->gpr[11]._u32[1] ||

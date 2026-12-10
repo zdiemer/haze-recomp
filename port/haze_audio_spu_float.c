@@ -34,8 +34,9 @@ void haze_audio_leave(haze_audio_float_state saved) {
 
 /* The renamed SDK function owns the setjmp/longjmp landing pad. Keeping this
  * wrapper outside it restores MXCSR on normal return and on guest halt.
- * Image 27 is spu_0026_at_00DAFD00, Haze's Multistream worker; its dynamically
- * dispatched audio PICs and ATRAC decoder execute on this same host thread. */
+ * Image 27 is spu_0026_at_00DAFD00 (spu_0026_at_00DCE280 in 01.36), Haze's
+ * Multistream worker; its dynamically dispatched audio PICs and ATRAC decoder
+ * execute on this same host thread. */
 int haze_sdk_spu_run_with_halt(void (*entry)(spu_context*), spu_context* ctx);
 int spu_run_with_halt(void (*entry)(spu_context*), spu_context* ctx) {
     if (!haze_audio_scope && ctx->image_id != 27)

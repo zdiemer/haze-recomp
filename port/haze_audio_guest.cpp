@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "haze_audio_settings.h"
 #include "haze_save_status.h"
 #include <atomic>
@@ -15,9 +16,18 @@ thread_local bool inside=false;
 uint32_t manager=0,page_context=0,profile=0,player=0;
 std::array<uint32_t,3> widgets{};
 uint32_t subtitle_widget=0;
-constexpr uint32_t subtitle_name=0xc44bb0;
+// 01.36 (#240): the page context fields used here (+34, +48, +50/+54), the
+// profile and the slider/selector widget fields are unchanged. The four
+// option functions were matched by body (setter 000FFF20 -> 001024F0 only
+// devirtualizes one call; the loader 00100828 -> 00102958 only swaps r23/r24).
+constexpr uint32_t kToc=HAZE_APP_ADDRESS(0xe94ee0u,0xeb6618u);
+constexpr uint32_t kManager=HAZE_APP_ADDRESS(0xf48dd4u,0xf694d4u);
+constexpr uint32_t kProfiles=HAZE_APP_ADDRESS(0xf48de0u,0xf694e0u);
+constexpr uint32_t kPlayers=HAZE_APP_ADDRESS(0xf48c3cu,0xf6933cu);
+constexpr uint32_t kSaveBusy=HAZE_APP_ADDRESS(0x137a390u,0x13a3210u);
+constexpr uint32_t subtitle_name=HAZE_APP_ADDRESS(0xc44bb0u,0xc63e60u);
 uint64_t saving_ticket=0;
-constexpr uint32_t names[]={0xc42d30,0xc42940,0xc42d20};
+constexpr uint32_t names[]={HAZE_APP_ADDRESS(0xc42d30u,0xc61fd8u),HAZE_APP_ADDRESS(0xc42940u,0xc61bf8u),HAZE_APP_ADDRESS(0xc42d20u,0xc61fc8u)};
 constexpr uint32_t fields[]={0xe8,0xf0,0xe4};
 extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 // Menu/profile objects also live in the guest's container allocations near
@@ -27,7 +37,7 @@ uint64_t call(ppu_context* ctx,void(*function)(ppu_context*),uint64_t a=0,uint64
     // Borrow space below the current guest stack, not the runtime's shared
     // callback scratch address. Keep the original context and trampoline intact.
     const auto saved=*ctx; auto trampoline=g_trampoline_fn; g_trampoline_fn=nullptr;
-    ctx->gpr[1]-=0x200; ctx->gpr[2]=0xe94ee0;
+    ctx->gpr[1]-=0x200; ctx->gpr[2]=kToc;
     ctx->gpr[3]=a; ctx->gpr[4]=b; ctx->gpr[5]=c; ctx->gpr[6]=d;
     function(ctx);
     while (g_trampoline_fn) { auto next=g_trampoline_fn; g_trampoline_fn=nullptr; next(ctx); }
@@ -35,15 +45,16 @@ uint64_t call(ppu_context* ctx,void(*function)(ppu_context*),uint64_t a=0,uint64
 }
 bool supported() {
     const uint32_t checks[][5]={
-        {0x311248,0xf821ff51,0x7c0802a6,0xfb810090,0x3b810070},
-        {0xfff20,0xf821ff71,0x7c0802a6,0xfbc10080,0x83c28094},
-        {0x100300,0x2f830000,0x7c0802a6,0xf821ff21,0xfbc100d0},
-        {0x100230,0xf821ff61,0x7c0802a6,0xfbc10090,0x83c28094},
-        {0x100828,0xf821fd21,0x7c0802a6,0xfbc102d0,0x83c28094},
-        {0x4e6f20,0x5484103a,0x38840010,0x7c8407b4,0x7c63202e},
-        {0x4d11f0,0x3c00abcd,0x2f840000,0x6000abcd,0x7c840278},
-        {0x4d2f90,0xf821ff61,0x7c0802a6,0xfbc10088,0x83c281bc},
-        {0x314380,0xf821ff61,0x7c0802a6,0xfb810080,0x7c9c2378}};
+        // Entry words are identical in 01.36 at the counterparts.
+        {HAZE_APP_ADDRESS(0x311248u,0x31b840u),0xf821ff51,0x7c0802a6,0xfb810090,0x3b810070},
+        {HAZE_APP_ADDRESS(0xfff20u,0x1024f0u),0xf821ff71,0x7c0802a6,0xfbc10080,0x83c28094},
+        {HAZE_APP_ADDRESS(0x100300u,0x1031c0u),0x2f830000,0x7c0802a6,0xf821ff21,0xfbc100d0},
+        {HAZE_APP_ADDRESS(0x100230u,0x102888u),0xf821ff61,0x7c0802a6,0xfbc10090,0x83c28094},
+        {HAZE_APP_ADDRESS(0x100828u,0x102958u),0xf821fd21,0x7c0802a6,0xfbc102d0,0x83c28094},
+        {HAZE_APP_ADDRESS(0x4e6f20u,0x4f2168u),0x5484103a,0x38840010,0x7c8407b4,0x7c63202e},
+        {HAZE_APP_ADDRESS(0x4d11f0u,0x4dc258u),0x3c00abcd,0x2f840000,0x6000abcd,0x7c840278},
+        {HAZE_APP_ADDRESS(0x4d2f90u,0x4ddf38u),0xf821ff61,0x7c0802a6,0xfbc10088,0x83c281bc},
+        {HAZE_APP_ADDRESS(0x314380u,0x31b418u),0xf821ff61,0x7c0802a6,0xfb810080,0x7c9c2378}};
     for (const auto& check:checks) for (int i=0;i<4;++i)
         if (vm_read32(check[0]+uint32_t(i)*4)!=check[i+1]) {
             std::fprintf(stderr,"[audio-settings] Unsupported instruction at %08x\n",check[0]+uint32_t(i)*4);
@@ -69,11 +80,11 @@ HazeAudioValues profile_values() {
         (int)vm_read32(profile+fields[2]),int((vm_read32(profile+0xd0)&0x20)!=0)};
 }
 void set_widgets(ppu_context* ctx,const HazeAudioValues& values) {
-    for (int i=0;i<3;++i) call(ctx,func_00102480,names[i],values[i]);  // TODO(01.36): re-audit changed guest function (was func_000FFF20)
-    call(ctx,func_00102888,subtitle_name,values[3]);
+    for (int i=0;i<3;++i) call(ctx,HAZE_APP_FUNCTION(func_000FFF20, func_001024F0),names[i],values[i]);
+    call(ctx,HAZE_APP_FUNCTION(func_00100230, func_00102888),subtitle_name,values[3]);
 }
 bool same_page() {
-    if (vm_read32(0xf48dd4)!=manager || vm_read32(manager+0x48)!=page_context) return false;
+    if (vm_read32(kManager)!=manager || vm_read32(manager+0x48)!=page_context) return false;
     if (vm_read32(page_context+0x34)!=player) return false;
     const auto count=vm_read32(page_context+0x50),stack=vm_read32(page_context+0x54);
     if (!count || count>64 || !pointer(stack)) return false;
@@ -82,8 +93,8 @@ bool same_page() {
     return true;
 }
 uint32_t find_profile(ppu_context* ctx) {
-    if (!player) return (uint32_t)call(ctx,func_004F2168,vm_read32(0xf48de0),0);
-    const auto user=(uint32_t)call(ctx,func_004DC258,vm_read32(0xf48c3c),player);
+    if (!player) return (uint32_t)call(ctx,HAZE_APP_FUNCTION(func_004E6F20, func_004F2168),vm_read32(kProfiles),0);
+    const auto user=(uint32_t)call(ctx,HAZE_APP_FUNCTION(func_004D11F0, func_004DC258),vm_read32(kPlayers),player);
     return pointer(user) ? vm_read32(user+0xc0) : 0;
 }
 void finish(ppu_context* ctx,bool success,const char* message) {
@@ -103,9 +114,9 @@ void finish(ppu_context* ctx,bool success,const char* message) {
         }
         vm_write32(profile+0xd0,(vm_read32(profile+0xd0)&~0x20u)|(original[3] ? 0x20u : 0));
         set_widgets(ctx,original);
-        call(ctx,func_004DDF38,profile);
+        call(ctx,HAZE_APP_FUNCTION(func_004D2F90, func_004DDF38),profile);
     }
-    call(ctx,func_0031B418,manager,0);  // TODO(01.36): re-audit changed guest function (was func_00314380)
+    call(ctx,HAZE_APP_FUNCTION(func_00314380, func_0031B418),manager,0);
     std::lock_guard lock(state_mutex);
     if (success) state.values=requested_values;
     state.phase=success ? HazeAudioPhase::Applied : HazeAudioPhase::Failed;
@@ -141,7 +152,7 @@ bool haze_audio_guest_open(ppu_context* ctx) {
     if (!supported()) return unavailable("guest instructions");
     inside=true;
     struct Guard { ~Guard() { inside=false; } } guard;
-    manager=vm_read32(0xf48dd4);
+    manager=vm_read32(kManager);
     if (!pointer(manager)) return unavailable("menu manager");
     page_context=vm_read32(manager+0x48);
     if (!pointer(page_context)) return unavailable("page context");
@@ -155,8 +166,8 @@ bool haze_audio_guest_open(ppu_context* ctx) {
     }
     profile=find_profile(ctx);
     if (!pointer(profile)) return unavailable("profile");
-    for (int i=0;i<3;++i) widgets[i]=(uint32_t)call(ctx,func_0031B840,manager,names[i]);
-    subtitle_widget=(uint32_t)call(ctx,func_0031B840,manager,subtitle_name);
+    for (int i=0;i<3;++i) widgets[i]=(uint32_t)call(ctx,HAZE_APP_FUNCTION(func_00311248, func_0031B840),manager,names[i]);
+    subtitle_widget=(uint32_t)call(ctx,HAZE_APP_FUNCTION(func_00311248, func_0031B840),manager,subtitle_name);
     HazeAudioValues values{},defaults{},restored{};
     // Pause widgets can retain template values (100) instead of the saved
     // profile. Initialize through the audited retail loader before snapshotting
@@ -164,15 +175,15 @@ bool haze_audio_guest_open(ppu_context* ctx) {
     const auto expected=profile_values();
     for (unsigned i=0;i<expected.size();++i)
         if (expected[i]<0 || expected[i]>(i==3 ? 1 : 100)) return unavailable("profile audio values");
-    call(ctx,func_00102958,0,0,player,0);  // TODO(01.36): re-audit changed guest function (was func_00100828)
+    call(ctx,HAZE_APP_FUNCTION(func_00100828, func_00102958),0,0,player,0);
     if (!read_values(values) || values!=expected || profile_values()!=expected)
         return unavailable("profile audio initialization");
     // Let the original default-profile loader choose defaults, then restore
     // the current profile before exposing the native page. No profile writes.
-    call(ctx,func_00102958,0,0,player,1);  // TODO(01.36): re-audit changed guest function (was func_00100828)
+    call(ctx,HAZE_APP_FUNCTION(func_00100828, func_00102958),0,0,player,1);
     const bool defaults_ok=read_values(defaults);
-    call(ctx,func_00102958,0,0,player,0);  // TODO(01.36): re-audit changed guest function (was func_00100828)
-    call(ctx,func_0031B418,manager,0);  // TODO(01.36): re-audit changed guest function (was func_00314380)
+    call(ctx,HAZE_APP_FUNCTION(func_00100828, func_00102958),0,0,player,0);
+    call(ctx,HAZE_APP_FUNCTION(func_00314380, func_0031B418),manager,0);
     if (!defaults_ok || !read_values(restored) || restored!=values || profile_values()!=expected)
         return unavailable("default profile restoration");
     {
@@ -193,7 +204,7 @@ void haze_audio_guest_tick(ppu_context* ctx) {
     if (inside || !ctx || ctx->thread_id!=owner_thread.load()) return;
     // The pause GUI clears this temporary slot between dispatches. Process
     // queued edits at the post-GUI hook while its context is installed.
-    const auto current_manager=vm_read32(0xf48dd4);
+    const auto current_manager=vm_read32(kManager);
     if (!pointer(current_manager) || !pointer(vm_read32(current_manager+0x48))) return;
     HazeAudioState snapshot;
     HazeAudioValues values;
@@ -216,13 +227,13 @@ void haze_audio_guest_tick(ppu_context* ctx) {
         std::lock_guard lock(state_mutex); state.phase=HazeAudioPhase::Failed;
         state.message="Audio settings changed elsewhere. Reopen this page."; return;
     }
-    if (vm_read32(0x137a390) || haze_save_status().busy) return;
+    if (vm_read32(kSaveBusy) || haze_save_status().busy) return;
     const auto before=haze_save_status().ticket;
     set_widgets(ctx,values);
     {
         haze_save_settings_arm(true);
         struct SaveScope { ~SaveScope() { haze_save_settings_arm(false); } } save_scope;
-        call(ctx,func_001031C0,player);
+        call(ctx,HAZE_APP_FUNCTION(func_00100300, func_001031C0),player);
     }
     const auto after=haze_save_status();
     if (after.ticket==before) { finish(ctx,false,"The game could not start saving. Previous audio settings restored."); return; }

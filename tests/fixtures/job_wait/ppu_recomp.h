@@ -9,4 +9,4 @@ uint8_t vm_read8(uint64_t address);
 uint32_t vm_read32(uint64_t address);
 uint64_t vm_read64(uint64_t address);
 }
-void func_0069AD58(ppu_context*);
+void func_0068EFC0(ppu_context*);

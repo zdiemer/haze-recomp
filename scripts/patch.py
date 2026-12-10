@@ -109,7 +109,7 @@ def main():
         arguments.add_argument('--memmove-source', type=Path, required=True)
     args = arguments.parse_args(command.arguments)
     if name in REGISTRATIONS and port.supports(name, version) and \
-            REGISTRATIONS[name] not in args.registration.read_text():
+            port.spu_names(REGISTRATIONS[name], version) not in args.registration.read_text():
         raise ValueError(f'{name}: runtime image registration changed; re-audit before patching')
 
     # Preserve each transform's original source decoding and output encoding.
@@ -126,7 +126,7 @@ def main():
                 extra.append(args.caller_source.read_text())
             elif name == 'slot-copy':
                 extra.append(args.memmove_source.read_text())
-        result = port.apply(name, version, source, lambda text: module.patch(text, *extra))
+        result = port.apply(name, version, source, module.patch, module=args.source.name, reads=tuple(extra))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if name in LATIN1_PATCHES:
         args.output.write_bytes(result.encode('latin1'))
