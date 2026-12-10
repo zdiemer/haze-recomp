@@ -12,10 +12,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
-from patches.patch_img32_particles import ENTRY, EXIT, patch
+from patches import port
+from patches.patch_img32_particles import loop, patch
 from patches.patch_job13_native import patch as patch_job13
 
 SOURCE = ROOT/'generated/spu/spu_0031_at_00ECEC00/spu_recomp.c'
+# The 01.36 lift's image; the patch runs on it under its 01.00 name.
+SOURCE_0136 = ROOT/'generated/spu/spu_0031_at_00EF0900/spu_recomp.c'
 
 
 def function(source, name):
@@ -26,25 +29,31 @@ def function(source, name):
 class Img32ParticlesPatch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not SOURCE.exists():
+        source = SOURCE if SOURCE.exists() else SOURCE_0136
+        if not source.exists():
             raise unittest.SkipTest('Requires the locally generated BLUS30094 lift')
-        cls.source = SOURCE.read_bytes().replace(b'\r\n', b'\n').decode('latin1')
+        cls.source = source.read_bytes().replace(b'\r\n', b'\n').decode('latin1')
+        for old, new in port.SPU_IMAGES['01.36'].items():
+            cls.source = cls.source.replace(new, old)
+        cls.entry, cls.exit = loop(cls.source)
+        cls.translated = 'img32_translated_' + cls.entry[-8:]
 
     def test_only_the_loop_entry_changes(self):
         base = patch_job13(self.source)
         patched = patch(self.source)
         # The translated entry keeps the original body; the exit is untouched.
-        self.assertEqual(function(patched, 'img32_translated_00009A00'), function(base, ENTRY))
-        self.assertEqual(function(patched, EXIT), function(base, EXIT))
-        wrapper = function(patched, ENTRY)
+        entry, exit_ = self.entry, self.exit
+        self.assertEqual(function(patched, self.translated), function(base, entry))
+        self.assertEqual(function(patched, exit_), function(base, exit_))
+        wrapper = function(patched, entry)
         self.assertIn('haze_spu_region_ready(ctx)', wrapper)
         self.assertIn('img32_particles_run(ctx, 0u)', wrapper)
         self.assertEqual(patched.count('haze_img32_particles(ctx)'), 1)
         # Apart from the entry and the two includes, the source is the
         # audited job-13 patch.
-        start = patched.index('static void img32_translated_00009A00')
-        end = patched.index('\n}\n', patched.index('void ' + ENTRY + '(spu_context* ctx) {')) + 3
-        restored = (patched[:start] + 'void ' + ENTRY + '(spu_context* ctx) {\n' + function(base, ENTRY) + '}\n' +
+        start = patched.index('static void ' + self.translated)
+        end = patched.index('\n}\n', patched.index('void ' + entry + '(spu_context* ctx) {')) + 3
+        restored = (patched[:start] + 'void ' + entry + '(spu_context* ctx) {\n' + function(base, entry) + '}\n' +
                     patched[end:])
         restored = restored.replace('#include "haze_img32_particles.h"\n#include "haze_spu_region.h"\n', '', 1)
         self.assertEqual(restored, base)

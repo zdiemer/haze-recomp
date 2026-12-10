@@ -66,9 +66,9 @@ SPU_IMAGES = {
 }
 # SPU patches re-audited on each version's images. The 01.36 job images were
 # recompiled, so most hot functions changed and need their kernels re-derived.
-SPU_PORTED = {'01.36': frozenset({'img40-native', 'img41-native', 'img42-native', 'job0-capture',
-                                   'job0-kernel', 'job13-native', 'native-cursor', 'spu-idle',
-                                   'spu-triplet-copy'})}
+SPU_PORTED = {'01.36': frozenset({'img32-particles', 'img40-native', 'img41-native', 'img42-native',
+                                   'job0-capture', 'job0-kernel', 'job13-native', 'native-cursor',
+                                   'spu-idle', 'spu-triplet-copy'})}
 
 
 def spu_names(text: str, version: str) -> str:
