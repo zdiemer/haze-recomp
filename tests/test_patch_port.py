@@ -141,12 +141,18 @@ def test_spu_images():
     def transform(source):
         seen.append(source)
         return source + '// patched\n'
-    assert port.apply('img32-particles', '01.36', image, transform) == image and not seen
+    ported = port.SPU_PORTED
+    port.SPU_PORTED = {'01.36': ported['01.36'] - {'img32-particles'}}
+    try:
+        assert port.apply('img32-particles', '01.36', image, transform) == image and not seen
+        assert not port.supports('img32-particles', '01.36')
+    finally:
+        port.SPU_PORTED = ported
     assert port.apply('img40-native', '01.36', image, transform) == image + '// patched\n'
     assert seen == [image.replace('spu_0039_at_00F3C880', 'spu_0039_at_00F1C100')]
     expect_failure(lambda: port.apply('img40-native', '01.36', image + 'spu_0039_at_00F1C100', transform),
                    'already appears')
-    assert port.supports('img32-particles', '01.00') and not port.supports('img32-particles', '01.36')
+    assert port.supports('img32-particles', '01.00') and port.supports('img32-particles', '01.36')
     assert port.SPU_PATCHES == set(patch_tool.REGISTRATIONS)
     for line in patch_tool.REGISTRATIONS.values():
         renamed = port.spu_names(line, '01.36')

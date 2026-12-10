@@ -23,10 +23,15 @@ extern "C" {
 // bounds step, r96-r103 (rebuilt from the emitter's curves, as the last
 // bounds step leaves them). The loop's other registers (haze_img32_dead) are
 // left as they were.
+//
+// On application 01.36 the loop runs from 0x9230 to its exit at 0x93E0, from
+// the particle in r88 to the count in r111; the kernel also sets the
+// registers the exit block 0x93C8 does, the counter and last retired
+// particle (r88, r113) and, as the last bounds step leaves them, r90-r97.
 int haze_img32_particles(spu_context* ctx);
 
 // Registers the host loop leaves stale (bit n of word n / 32 for register n):
-// r0, r2-r90 and r123.
+// r0, r2-r90 and r123; on 01.36 r0, r2-r87, r89 and r110.
 extern const uint32_t haze_img32_dead[4];
 
 // The AVX2/FMA build of the kernel (haze_img32_particles_avx2.c).

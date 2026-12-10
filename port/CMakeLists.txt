@@ -688,14 +688,9 @@ if(PORT_ENABLE_SPU)
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             set(HAZE_JOB13_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_job13_native/spu_recomp.c")
             # Image 32 (effects): audited arithmetic and the particle loop as
-            # host code (haze_img32_particles.c). 01.36 rewrote the particle
-            # loop, so it gets the arithmetic alone until the loop is ported.
-            set(HAZE_JOB13_COMMAND img32-particles)
-            if(HAZE_GAME_VERSION STREQUAL "01.36")
-                set(HAZE_JOB13_COMMAND job13-native)
-            endif()
+            # host code (haze_img32_particles.c).
             add_custom_command(OUTPUT "${HAZE_JOB13_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} ${HAZE_JOB13_COMMAND}
+                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} img32-particles
                     "${HAZE_JOB13_SOURCE}" "${HAZE_JOB13_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_JOB13_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -834,9 +829,8 @@ if(SPU_SOURCES)
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c" ${HAZE_SPU_FLOAT_AVX2_SOURCES}
             APPEND PROPERTY COMPILE_OPTIONS -O2)
     endif()
-    if(NOT HAZE_JOB13_PATCHED OR HAZE_GAME_VERSION STREQUAL "01.36")
-        # The image-32 particle kernel calls the 01.00 translation by name, and
-        # 01.36 runs image 32 without it (job13-native only).
+    if(NOT HAZE_JOB13_PATCHED)
+        # The image-32 particle kernel calls the patched translation by name.
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles_avx2.c"
             PROPERTY HEADER_FILE_ONLY ON)
@@ -1058,7 +1052,7 @@ set_property(SOURCE haze_startup_guest.cpp haze_title.cpp haze_guest_pacer.cpp h
     haze_vp_upload.cpp haze_job_wait.cpp haze_job_profile.cpp haze_producer_profile.cpp
     haze_bulk_fill.cpp haze_slot_copy.cpp haze_benchmark_clock.cpp haze_camera.cpp
     haze_audio_guest.cpp haze_menu_pointer.cpp haze_native_menu.cpp haze_menu_guest.cpp haze_menu_cleanup.cpp haze_player_profile_guest.cpp
-    haze_save_status.cpp haze_img40_native.c haze_img40_native_avx2.c
+    haze_save_status.cpp haze_img32_particles.c haze_img32_particles_avx2.c haze_img40_native.c haze_img40_native_avx2.c
     haze_img41_native.c haze_img41_native_avx2.c haze_spu_idle.c haze_job0_capture.cpp haze_job0_kernel.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS HAZE_APP_0136=${HAZE_APP_0136})
 
