@@ -66,9 +66,17 @@ if ($SDL3Root) { $controllerArgs += "-DFETCHCONTENT_SOURCE_DIR_SDL3=$((Resolve-P
 if ($FFmpegRoot) { $controllerArgs += "-DHAZE_FFMPEG_ROOT=$((Resolve-Path -LiteralPath $FFmpegRoot).Path)" }
 & $cmake -S $source -B $build -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_C_COMPILER=$clang" "-DCMAKE_CXX_COMPILER=$clang" "-DCMAKE_BUILD_TYPE=$Configuration" "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$exeOutput" "-DPython3_EXECUTABLE=$python" "-DPS3RECOMP_DIR=$sdk" "-DHAZE_SHARED_ROOT=$assets" "-DRECOMP_DIR=$assets/generated/ppu" "-DSPU_DIR=$assets/generated/spu" "-DHAZE_RSX_PROFILE=$([int][bool]$ProfileRenderer)" "-DHAZE_JOB_DIAGNOSTICS=$([int][bool]$ProfileJobs)" "-DHAZE_SPU_FMA=$([int][bool]$SpuFma)" "-DHAZE_SPU_NATIVE_VALIDATE=$([int][bool]$SpuNativeValidate)" "-DHAZE_SPU_BYTE_COMPARE=$([int][bool]$CompareSpuByteOps)" "-DPS3RECOMP_NATIVE_FLOAT_RUNTIME=$([int][bool]$NativeSpuFloat)" @controllerArgs
 if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
-if ($RawLift) {
-    # The check expects the patched-source and native-kernel compile rules a raw lift omits.
-    Write-Host 'RawLift: skipping the compile-rule profile check (bring-up build).'
+# Patches are audited on application 01.00; a 01.36 lift gets only the ported ones (#240).
+$liftVersion = '01.00'
+$provenance = Join-Path $assets 'generated\provenance.json'
+if (-not $RuntimeOnly -and (Test-Path -LiteralPath $provenance)) {
+    if ((Get-Content -LiteralPath $provenance -Raw | ConvertFrom-Json).elf_sha256 -eq 'd127c382ba1cdc2fea220e8636586af96950f66705fb89f67799c5cc61f68432') {
+        $liftVersion = '01.36'
+    }
+}
+if ($RawLift -or $liftVersion -ne '01.00') {
+    # The check expects the patched-source and native-kernel compile rules a raw or 01.36 lift omits.
+    Write-Host "Lift $liftVersion$(if ($RawLift) { ' (raw)' }): skipping the compile-rule profile check (bring-up build)."
 } elseif (-not $RuntimeOnly) {
     & $python "$root/tests/check_profile_configuration.py" $build --enabled $([int][bool]$ProfileRenderer) --jobs-enabled $([int][bool]$ProfileJobs) --lifted-rules --pgo-generate $([int][bool]$PgoGenerate)
     if ($LASTEXITCODE -ne 0) { throw 'Profiling definitions do not match the requested build.' }
@@ -82,7 +90,7 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Asynchronous milestone writer regression failed.' }
     & $python "$sdk/tools/test_ppu_jumptables.py"
     if ($LASTEXITCODE -ne 0) { throw 'PPU local jump-table discovery regression failed.' }
-    if (-not $RuntimeOnly) {
+    if (-not $RuntimeOnly -and $liftVersion -eq '01.00') {
         & $python "$root/tests/test_local_dispatch.py" --compiler $clang --source "$assets/generated/ppu/ppu_recomp_000.cpp"
         if ($LASTEXITCODE -ne 0) { throw 'Local jump-table dispatch and shared-frame regression failed.' }
     }

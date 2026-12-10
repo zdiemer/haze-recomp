@@ -83,6 +83,17 @@ regression fixtures are exposed through `patch.py oracle-<name>`. They remain
 separate implementations because their extraction boundaries and source hashes
 are independently audited. No extracted game code is checked in.
 
+The patches are audited on application 01.00. For a 01.36 lift (#240), CMake
+passes `--game-version 01.36`. The tool then applies only the patches in
+`patches/port_0136.json` and leaves the other modules unpatched. Each ported
+function is rewritten to its 01.00 text, patched by the audited transform, and
+mapped back to its 01.36 addresses (`patches/port.py`).
+
+`version_port.py` writes that table from both lifts and the function map from
+`version_map.py`. A target must differ from 01.00 only in addresses.
+`version_counterparts.py`, `version_vtables.py` and `version_rename.py` help
+port native references to changed functions.
+
 ## Removed investigations
 
 These tools had no build, CI or regression callers and were specific to past

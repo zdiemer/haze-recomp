@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "haze_input.h"
 #include <chrono>
 #include <cstdio>
@@ -25,7 +26,7 @@ bool startup_texture(uint32_t address) {
 bool supported(uint32_t scene) {
     constexpr uint32_t code[]={0xf821ff71,0x7c0802a6,0xdbe10088,0xffe00890,
         0xf80100a0,0x80030040,0xfbc10078,0x2f800001};
-    for (unsigned i=0;i<8;++i) if (vm_read32(0x6407c0+i*4)!=code[i]) return false;
+    for (unsigned i=0;i<8;++i) if (vm_read32(HAZE_APP_ADDRESS(0x6407c0,0x64c7b8)+i*4)!=code[i]) return false;
     if (!scene || scene>UINT32_MAX-0x44) return false;
     const uint32_t count=vm_read32(scene+0x2c), slides=vm_read32(scene+0x30);
     if (!count || count>2 || !slides || uint64_t(slides)+count*32>UINT32_MAX) return false;
