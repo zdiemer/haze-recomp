@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "haze_job_wait_policy.h"
 #include <atomic>
 #include <cstdint>
@@ -20,14 +21,18 @@ thread_local bool completion_delay = false;
 thread_local uint32_t completion_slot = 0;
 thread_local uint32_t completion_toc = 0;
 
+// The TOC and the delay call's return address in 0x68EFC0 (#240: 01.36 moved both).
+constexpr uint32_t kToc = HAZE_APP_ADDRESS(0xE94EE0u, 0xEB6618u);
+constexpr uint64_t kListDelayReturn = HAZE_APP_ADDRESS(0x0068EFF0, 0x0069AD88);
+
 struct CompletionScope {
     bool previous_delay = completion_delay;
     uint32_t previous_slot = completion_slot;
     uint32_t previous_toc = completion_toc;
 
     explicit CompletionScope(ppu_context* ctx) {
-        completion_delay = ctx->thread_id == 1 && ctx->gpr[2] == 0xE94EE0 &&
-            ctx->lr == 0x00682574 && ctx->gpr[31] < 512;
+        completion_delay = ctx->thread_id == 1 && ctx->gpr[2] == kToc &&
+            ctx->lr == HAZE_APP_ADDRESS(0x00682574, 0x0068E38C) && ctx->gpr[31] < 512;
         completion_slot = completion_delay ? static_cast<uint32_t>(ctx->gpr[31]) : 0;
         completion_toc = completion_delay ? static_cast<uint32_t>(ctx->gpr[2]) : 0;
     }
@@ -46,8 +51,8 @@ struct ListWaitScope {
     uint32_t previous_list = list_wait_ea;
 
     explicit ListWaitScope(ppu_context* ctx) {
-        const bool exact = ctx->thread_id == 1 && ctx->gpr[2] == 0xE94EE0 &&
-            ctx->lr == 0x004772A0 && ctx->gpr[29] == ctx->gpr[31] &&
+        const bool exact = ctx->thread_id == 1 && ctx->gpr[2] == kToc &&
+            ctx->lr == HAZE_APP_ADDRESS(0x004772A0, 0x00482068) && ctx->gpr[29] == ctx->gpr[31] &&
             ctx->gpr[31] && ctx->gpr[31] <= UINT32_MAX;
         completion_delay = false;
         list_wait_ea = exact ? static_cast<uint32_t>(ctx->gpr[31]) : 0;
@@ -98,7 +103,7 @@ void emit_mode_once(bool enabled) {
 
 // 0x682068: slot record = table + slot * 0x1450; its state bytes are at +8/+9.
 bool resolve_slot_table(uint32_t* table_out) {
-    const uint64_t anchor_ea64 = static_cast<uint64_t>(0xE94EE0u) - 0x7D6Cu;
+    const uint64_t anchor_ea64 = static_cast<uint64_t>(kToc) - 0x7D6Cu;
     if (anchor_ea64 > UINT32_MAX) return false;
     const uint32_t anchor_ea = static_cast<uint32_t>(anchor_ea64);
     if (!ppu_native_memory_range(anchor_ea, 4)) return false;
@@ -126,14 +131,14 @@ bool slot_state_ea(uint32_t table, uint32_t slot, uint32_t* state_ea) {
 }
 
 bool resolve_slot_state(uint32_t* state_ea) {
-    if (!completion_delay || completion_slot >= 512 || completion_toc != 0xE94EE0)
+    if (!completion_delay || completion_slot >= 512 || completion_toc != kToc)
         return false;
     uint32_t table = 0;
     return resolve_slot_table(&table) && slot_state_ea(table, completion_slot, state_ea);
 }
 
 bool resolve_completion_queue(uint32_t* queue_ea) {
-    const uint64_t root_ea64 = static_cast<uint64_t>(0xE94EE0u) - 0x7C1Cu;
+    const uint64_t root_ea64 = static_cast<uint64_t>(kToc) - 0x7C1Cu;
     if (root_ea64 > UINT32_MAX) return false;
     const uint32_t root_ea = static_cast<uint32_t>(root_ea64);
     if (!ppu_native_memory_range(root_ea, 4)) return false;
@@ -330,19 +335,19 @@ void haze_job_wait_call(ppu_context* ctx) {
     CompletionScope scope(ctx);
     // Preserve the guest duration conversion, completion predicate, and loop.
     // The scoped delay hook only replaces the exact 330 us syscall.
-    func_0069AD58(ctx);
+    HAZE_APP_FUNCTION(func_0068EFC0, func_0069AD58)(ctx);
 }
 
 void haze_job_list_wait_call(ppu_context* ctx) {
     ListWaitScope scope(ctx);
     // 0x477258 keeps its 1 ms step, predicate and loop; only the sleep may end
     // early once every listed slot passes or the guest has a queue to drain.
-    func_0069AD58(ctx);
+    HAZE_APP_FUNCTION(func_0068EFC0, func_0069AD58)(ctx);
 }
 
 bool haze_job_wait_usleep(ppu_context* ctx) {
 #ifdef _WIN32
-    if (list_wait_ea && ctx->lr == 0x0068EFF0 && ctx->gpr[11] == 0x8D &&
+    if (list_wait_ea && ctx->lr == kListDelayReturn && ctx->gpr[11] == 0x8D &&
         ctx->gpr[3] && ctx->gpr[3] <= 1000) {
         const bool enabled = native_wait_enabled();
         emit_mode_once(enabled);
@@ -360,7 +365,7 @@ bool haze_job_wait_usleep(ppu_context* ctx) {
         ctx->gpr[3] = 0;
         return true;
     }
-    if (!completion_delay || ctx->lr != 0x0068EFF0 ||
+    if (!completion_delay || ctx->lr != kListDelayReturn ||
         ctx->gpr[11] != 0x8D || ctx->gpr[3] != 330) return false;
     const bool enabled = native_wait_enabled();
     emit_mode_once(enabled);

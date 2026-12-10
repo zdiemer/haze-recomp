@@ -10,7 +10,11 @@ from patches.patch_native_cursor import body,patch,IMAGE_DIGEST
 
 class CursorPatch(unittest.TestCase):
     def setUp(self):
-        self.source=(ROOT/'generated/spu/spu_0039_at_00F1C100/spu_recomp.c').read_text()
+        source=ROOT/'generated/spu/spu_0039_at_00F1C100/spu_recomp.c'
+        if not source.exists():
+            # Like test_job0_patch.py: a -SharedRoot build has no local lift.
+            raise unittest.SkipTest('Private cursor-image lift is unavailable')
+        self.source=source.read_text()
 
     def test_original_callers_remain_exact_fallback(self):
         changed=patch(self.source)

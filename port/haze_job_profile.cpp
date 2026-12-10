@@ -1,4 +1,5 @@
 #include "haze_job_profile.h"
+#include "haze_app_version.h"
 #if defined(HAZE_JOB_PROFILE) && defined(_WIN32)
 #include <windows.h>
 #include <cstdio>
@@ -20,7 +21,7 @@ thread_local unsigned nesting=0;
 uint64_t clock_now() { LARGE_INTEGER value; QueryPerformanceCounter(&value); return value.QuadPart; }
 }
 HazeJobProfileScope::HazeJobProfileScope(unsigned thread,uint64_t toc,uint64_t handle,uint64_t lr) {
-    if(thread!=1 || toc!=0xE94EE0 || handle>=512 || !path()) return;
+    if(thread!=1 || toc!=HAZE_APP_ADDRESS(0xE94EE0u, 0xEB6618u) || handle>=512 || !path()) return;
     // Allocate before the first interval, never while measuring a later loop.
     { std::lock_guard<std::mutex> lock(row_mutex); if(rows.empty()) rows.resize(capacity); }
     active=true; job=handle; caller=lr; depth=nesting++; begin=clock_now();

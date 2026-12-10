@@ -242,7 +242,7 @@ static IMG41_TARGET void track_sample(spu_context* ctx)
         }
     }
     if (search) {
-        gpr[0] = spu_link(0x94B0);
+        gpr[0] = spu_link(0x94B0 + IMG41_CODE);
         gpr[1] = stack;
         gpr[3] = track_q;
         gpr[4] = time_q;
@@ -361,7 +361,7 @@ static IMG41_TARGET int track_pose(spu_context* ctx)
     gpr[80] = out_q; gpr[81] = cache_q; gpr[82] = weight_q; gpr[83] = time_q;
     track_pair(ctx, anim, index_q._u32[0], frame + 32, frame + 48);
 
-    gpr[0] = spu_link(cache ? 0x9740 : 0x9820);
+    gpr[0] = spu_link((cache ? 0x9740 : 0x9820) + IMG41_CODE);
     gpr[1] = stack;
     gpr[3] = load_quad(ctx, frame + 0x20);
     gpr[4] = time_q;
@@ -376,7 +376,7 @@ static IMG41_TARGET int track_pose(spu_context* ctx)
     store_word(ctx, out + 16, out, f32_mul(load_rotated(ctx, out + 16, out), weight));
     store_word(ctx, out + 20, out + 4, f32_mul(load_rotated(ctx, out + 20, out + 20), weight));
     store_word(ctx, out + 24, out + 8, f32_mul(load_rotated(ctx, out + 24, out + 24), weight));
-    gpr[0] = spu_link(0x97D0);
+    gpr[0] = spu_link(0x97D0 + IMG41_CODE);
     gpr[3] = rotation_track;
     gpr[4] = gpr[83];
     gpr[5] = gpr[80];

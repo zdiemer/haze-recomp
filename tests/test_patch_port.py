@@ -132,9 +132,31 @@ def test_versioned_sources():
     assert users and set(users) <= set(listed), (users, listed)
 
 
+def test_spu_images():
+    """An unported SPU patch leaves the 01.36 image alone; a ported one runs on
+    the image under its 01.00 name, and the result carries the 01.36 name."""
+    image = 'void spu_0039_at_00F3C880_spu_func_00001000(spu_context* ctx) {\n}\n'
+    seen = []
+
+    def transform(source):
+        seen.append(source)
+        return source + '// patched\n'
+    assert port.apply('img32-particles', '01.36', image, transform) == image and not seen
+    assert port.apply('img40-native', '01.36', image, transform) == image + '// patched\n'
+    assert seen == [image.replace('spu_0039_at_00F3C880', 'spu_0039_at_00F1C100')]
+    expect_failure(lambda: port.apply('img40-native', '01.36', image + 'spu_0039_at_00F1C100', transform),
+                   'already appears')
+    assert port.supports('img32-particles', '01.00') and not port.supports('img32-particles', '01.36')
+    assert port.SPU_PATCHES == set(patch_tool.REGISTRATIONS)
+    for line in patch_tool.REGISTRATIONS.values():
+        renamed = port.spu_names(line, '01.36')
+        assert renamed != line and renamed.split(';')[0] == line.split(';')[0], renamed
+
+
 if __name__ == '__main__':
     test_round_trip()
     test_fail_closed()
     test_committed_table()
     test_versioned_sources()
-    print('patch port: round trip, fail-closed checks and committed 01.36 table passed')
+    test_spu_images()
+    print('patch port: round trip, fail-closed checks, committed 01.36 table and SPU images passed')

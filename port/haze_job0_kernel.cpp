@@ -1,3 +1,4 @@
+#include "haze_app_version.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -60,7 +61,7 @@ extern "C" int haze_job0_kernel_enabled(void)
 extern "C" void haze_job0_kernel_note(unsigned pc)
 {
     static std::atomic<unsigned> reported{0};
-    const unsigned bit=pc==0x3408?1u:2u;
+    const unsigned bit=pc==HAZE_APP_ADDRESS(0x3408u,0x3410u)?1u:2u;
     if(!(reported.load(std::memory_order_relaxed)&bit) &&
        !(reported.fetch_or(bit,std::memory_order_relaxed)&bit))
         std::fprintf(stderr,"[haze-job0-kernel] accepted image=30 pc=%08X\n",pc);

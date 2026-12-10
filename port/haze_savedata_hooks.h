@@ -21,7 +21,7 @@ static s32 savedata_execute(const char* directory,int saving,CellSaveDataSetBuf*
         return savedata_execute_original(directory,saving,buffers,stat,file,userdata);
     // This path is audited for Haze's Audio Apply, not checkpoint/new-profile
     // creation. Refuse an unexpected callback rather than publishing half a save.
-    if (!directory || (uintptr_t)stat!=0xe71a58 || !file || haze_profile_pending)
+    if (!directory || !haze_save_is_profile_stat((uint32_t)(uintptr_t)stat) || !file || haze_profile_pending)
         return CELL_SAVEDATA_ERROR_PARAM;
     char path[1024];
     build_save_path(path,sizeof(path),directory);

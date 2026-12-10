@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "ppu_native_memory.h"
 
 #include <cstdint>
@@ -10,7 +11,7 @@
 extern "C" uint8_t* vm_base;
 
 namespace {
-constexpr uint64_t kAuditedCallsite = 0x00682774ull;
+constexpr uint64_t kAuditedCallsite = HAZE_APP_ADDRESS(0x00682774ull, 0x0068E58Cull);
 constexpr uint32_t kSlotBytes = 0x1450u;
 constexpr uint32_t kMaxNativeBytes = 0x100000u;
 

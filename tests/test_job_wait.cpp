@@ -124,7 +124,7 @@ extern "C" uint8_t vm_read8(uint64_t address) {
     return 0;
 }
 
-void func_0069AD58(ppu_context* ctx) {
+void func_0068EFC0(ppu_context* ctx) {
     ctx->lr = 0x0068EFF0;
     ctx->gpr[11] = 0x8D;
     ctx->gpr[3] = syscall_duration;

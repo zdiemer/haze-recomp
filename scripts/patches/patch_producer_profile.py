@@ -20,6 +20,16 @@ MAIN_INDIRECT_RETURNS = ("00681184", "006811DC")
 DISPATCH_INDIRECT_RETURNS = ("00686AC8", "00686BE8", "00686C5C", "00686CFC")
 ORIGINAL_SHA256 = "0f1c08565667f88ffe25988059165385f35cdbee26b5c6880220c25d0685af52"
 GUEST_PACER_SHA256 = "56f434e9a85787e2471f2569106c05ee280af91f84d1b37efeecf10ffbf0ae1e"
+# 01.36 (#240): the paced main loop in 01.00 addresses (scripts/patches/
+# port_0136.json). One library call replaces the two GCM imports that flush the
+# put pointer, so it has one direct call fewer; the excluded calls are the same.
+GUEST_PACER_0136_SHA256 = "0db6006a287808a71790e016cc0d23894b1d1be88c8d9b7370abbf796e7ef546"
+# Direct call sites: (all, excluded, profiled) for each accepted body.
+INVENTORY = {
+    ORIGINAL_SHA256: (74, 15, 59),
+    GUEST_PACER_SHA256: (74, 15, 59),
+    GUEST_PACER_0136_SHA256: (73, 15, 58),
+}
 INCLUDE = '#include "haze_producer_profile.h"\n'
 EXCLUDED_CALLEES = {"00680D18", "0068EC78"}
 CALL_RE = re.compile(
@@ -108,14 +118,15 @@ def patch(source: str) -> str:
     # The original guard digest is defined over the source slice through the
     # newline before the next function, matching patch_guest_pacer.py.
     digest = _digest(body + "\n")
-    if digest not in (ORIGINAL_SHA256, GUEST_PACER_SHA256):
+    if digest not in INVENTORY:
         raise ValueError("Haze producer function changed; audit before profiling")
+    total, excluded_count, profiled_count = INVENTORY[digest]
     sites = call_sites(body)
-    if len(sites) != 74:
-        raise ValueError(f"expected 74 direct call/trampoline sites, found {len(sites)}")
+    if len(sites) != total:
+        raise ValueError(f"expected {total} direct call/trampoline sites, found {len(sites)}")
     excluded = [m for m in sites if m.group("callee").upper() in EXCLUDED_CALLEES]
     profiled = [m for m in sites if m.group("callee").upper() not in EXCLUDED_CALLEES]
-    if len(excluded) != 15 or len(profiled) != 59:
+    if len(excluded) != excluded_count or len(profiled) != profiled_count:
         raise ValueError("main producer direct-call inventory changed; re-audit profile coverage")
 
     # Reverse-order substitutions keep match offsets stable.

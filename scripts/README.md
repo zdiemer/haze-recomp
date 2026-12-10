@@ -107,7 +107,19 @@ address constants, function descriptors and vtables across matched functions.
 `--lookup` queries the map. Native code selects moved guest addresses with
 `HAZE_APP_ADDRESS` (`port/haze_app_version.h`).
 `version_counterparts.py`, `version_vtables.py` and `version_rename.py` help
-port native references to changed functions.
+port native references to changed functions. `version_words.py` finds the
+01.36 counterparts of instruction words that native hooks guard on, such as a
+load that pins a structure offset.
+
+SPU images are named by their EBOOT offset, which moved in 01.36
+(`SPU_IMAGES` in `patches/port.py`; CMake's `HAZE_SPU_00xx`). An SPU patch runs
+on 01.36 only if it is listed in `SPU_PORTED`. The image is renamed to its
+01.00 name and patched, and the result is renamed back. Each ported module
+accepts the 01.36 image by its digest under the 01.00 name and states which
+addresses and registers moved. An unported SPU patch copies the image
+unchanged and logs that it did. `spu_liveness.py` reports which registers can
+be read on entry to an address or after a call returns. Use it to re-check a
+native replacement's register contract when the image changes.
 
 ## Removed investigations
 

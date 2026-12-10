@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "haze_benchmark_clock.h"
 #include "haze_benchmark_clock_logic.h"
 #include <atomic>
@@ -17,9 +18,9 @@
 // Diagnostic frame-locked benchmark ("timedemo"); see docs/benchmark-clock.md.
 // Normal launches set none of these variables and keep the real clocks.
 //
-// The game clock is sys_time_get_system_time: func_0072B790 converts it to
-// seconds and the frame tick (func_0069AA70) derives each frame's dt from it,
-// spinning only while dt < 0. Real time makes the simulation depend on host
+// The game clock is sys_time_get_system_time: func_0071F028 (01.36: 0072B790)
+// converts it to seconds and the frame tick (func_0068ECD8, 01.36: 0069AA70)
+// derives each frame's dt from it, spinning only while dt < 0. Real time makes the simulation depend on host
 // speed: a faster build reaches scripted events in fewer frames.
 //
 // HAZE_BENCHMARK_CLOCK_US=<step>: virtual time advances exactly <step> us at
@@ -149,24 +150,27 @@ struct Clock {
         return value;
     }
     // Menus and loading take a variable number of frames, and the frame tick
-    // (func_0069AA70) carries that history as accumulated game time (double at
+    // (func_0068ECD8) carries that history as accumulated game time (double at
     // 0x1515318) and a frame counter (0x12B9C18). Restart both at gameplay
     // frame 0 so time- and frame-scheduled game logic agrees across runs.
     void canonicalize_frame_tick() const {
         if (!rows || std::getenv("HAZE_BENCHMARK_KEEP_HISTORY")) return;
-        const uint32_t globals=vm_read32(0xE94EE0-0x7D44);
-        if (globals!=0xE35F10 || vm_read32(globals-0x7FF0)!=0x1515318 ||
-            vm_read32(globals-0x7FEC)!=0x12B9C18) {
+        // 01.36 (#240) moved the table and both globals.
+        constexpr uint32_t game_time_ea=HAZE_APP_ADDRESS(0x1515318u,0x155E168u);
+        constexpr uint32_t frames_ea=HAZE_APP_ADDRESS(0x12B9C18u,0x12E2A38u);
+        const uint32_t globals=vm_read32(HAZE_APP_ADDRESS(0xE94EE0u,0xEB6618u)-0x7D44);
+        if (globals!=HAZE_APP_ADDRESS(0xE35F10u,0xE56720u) || vm_read32(globals-0x7FF0)!=game_time_ea ||
+            vm_read32(globals-0x7FEC)!=frames_ea) {
             std::fprintf(stderr,"[benchmark-clock] unsupported frame tick globals; history kept\n");
             return;
         }
-        uint64_t old_bits=vm_read64(0x1515318); double old_time;
+        uint64_t old_bits=vm_read64(game_time_ea); double old_time;
         std::memcpy(&old_time,&old_bits,sizeof old_time);
         std::fprintf(stderr,"[benchmark-clock] canonical frame tick: game_time %.6f -> 100, frames %u -> 100000\n",
-            old_time,vm_read32(0x12B9C18));
+            old_time,vm_read32(frames_ea));
         const double game_time=100.0; uint64_t bits; std::memcpy(&bits,&game_time,sizeof bits);
-        vm_write64(0x1515318,bits);
-        vm_write32(0x12B9C18,100000);
+        vm_write64(game_time_ea,bits);
+        vm_write32(frames_ea,100000);
     }
     // Other threads may be writing, so a page that differs in only one frame
     // between runs is noise; persistent differences locate diverging state.

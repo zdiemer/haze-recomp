@@ -90,6 +90,22 @@ if(EXISTS "${HAZE_PROVENANCE}")
     endif()
 endif()
 message(STATUS "Application:     ${HAZE_GAME_VERSION}")
+# The lifted SPU images the patches read, under this version's names
+# (scripts/patches/port.py SPU_IMAGES). Unported patches copy them unchanged.
+set(HAZE_SPU_0028 spu_0028_at_00EC7980)
+set(HAZE_SPU_0029 spu_0029_at_00EC9A80)
+set(HAZE_SPU_0031 spu_0031_at_00ECEC00)
+set(HAZE_SPU_0039 spu_0039_at_00F1C100)
+set(HAZE_SPU_0040 spu_0040_at_00F21800)
+set(HAZE_SPU_0041 spu_0041_at_00F2E380)
+if(HAZE_GAME_VERSION STREQUAL "01.36")
+    set(HAZE_SPU_0028 spu_0028_at_00EE9100)
+    set(HAZE_SPU_0029 spu_0029_at_00EEB200)
+    set(HAZE_SPU_0031 spu_0031_at_00EF0900)
+    set(HAZE_SPU_0039 spu_0039_at_00F3C880)
+    set(HAZE_SPU_0040 spu_0040_at_00F42000)
+    set(HAZE_SPU_0041 spu_0041_at_00F4EB00)
+endif()
 set(HAZE_PATCH_COMMAND "${HAZE_PATCH_TOOL}" --game-version "${HAZE_GAME_VERSION}")
 
 # Restore the audited local jump table in a build-local copy of the old lift.
@@ -140,12 +156,29 @@ if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_PACER_SOURCE}")
             "${HAZE_VP_UPLOAD_PATCHED}" "${HAZE_JOB_TRACE_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_VP_UPLOAD_PATCHED}"
         VERBATIM)
+    if(HAZE_GAME_VERSION STREQUAL "01.36")
+        # The trace's kernel boundary (01.00 007E56E0) moved to module 004.
+        set(HAZE_KERNEL_TRACE_SOURCE "${RECOMP_DIR}/ppu_recomp_004.cpp")
+        set(HAZE_KERNEL_TRACE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_job_trace/ppu_recomp_004.cpp")
+        add_custom_command(OUTPUT "${HAZE_KERNEL_TRACE_PATCHED}"
+            COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} job-dispatch-trace
+                "${HAZE_KERNEL_TRACE_SOURCE}" "${HAZE_KERNEL_TRACE_PATCHED}"
+            DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_KERNEL_TRACE_SOURCE}"
+            VERBATIM)
+        list(REMOVE_ITEM RECOMP_SOURCES "${HAZE_KERNEL_TRACE_SOURCE}")
+        list(APPEND RECOMP_SOURCES "${HAZE_KERNEL_TRACE_PATCHED}")
+        set_property(SOURCE "${HAZE_KERNEL_TRACE_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES "${RECOMP_DIR}")
+        # The memmove the slot copy replaces moved to module 006.
+        set(HAZE_MEMMOVE_SOURCE "${RECOMP_DIR}/ppu_recomp_006.cpp")
+    else()
+        set(HAZE_MEMMOVE_SOURCE "${RECOMP_DIR}/ppu_recomp_005.cpp")
+    endif()
     set(HAZE_SLOT_COPY_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_slot_copy/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_SLOT_COPY_PATCHED}"
         COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} slot-copy
-            "${HAZE_JOB_TRACE_PATCHED}" --memmove-source "${RECOMP_DIR}/ppu_recomp_005.cpp"
+            "${HAZE_JOB_TRACE_PATCHED}" --memmove-source "${HAZE_MEMMOVE_SOURCE}"
             "${HAZE_SLOT_COPY_PATCHED}"
-        DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_JOB_TRACE_PATCHED}" "${RECOMP_DIR}/ppu_recomp_005.cpp"
+        DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_JOB_TRACE_PATCHED}" "${HAZE_MEMMOVE_SOURCE}"
         VERBATIM)
     set(HAZE_PRODUCER_PROFILE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_producer_profile/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_PRODUCER_PROFILE_PATCHED}"
@@ -285,8 +318,8 @@ option(HAZE_ELIDE_STACK_SAVES "Drop unread callee-save stores from lifted PPU mo
 option(HAZE_STACK_SAVES_POISON "Store a marker in place of each dropped callee save" OFF)
 option(HAZE_PPU_CR_LOCALS "Keep each lifted PPU function's condition register in a local" ON)
 option(HAZE_SPU_NATIVE_VALIDATE "Check every native SPU replacement call against the translation" OFF)
-# Not yet ported to 01.36; skipping the pass there keeps unchanged modules' objects.
-if(HAZE_GUEST_PATCHES AND HAZE_ELIDE_STACK_SAVES AND HAZE_GAME_VERSION STREQUAL "01.00")
+# Version-independent: it analyses whatever final modules the lift has.
+if(HAZE_GUEST_PATCHES AND HAZE_ELIDE_STACK_SAVES)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_SAVES_DIR "${CMAKE_CURRENT_BINARY_DIR}/haze_stack_saves")
     set(HAZE_SAVES_INPUTS)
@@ -305,6 +338,9 @@ if(HAZE_GUEST_PATCHES AND HAZE_ELIDE_STACK_SAVES AND HAZE_GAME_VERSION STREQUAL 
         set_property(SOURCE "${HAZE_SAVES_OUTPUT}" APPEND PROPERTY INCLUDE_DIRECTORIES "${RECOMP_DIR}")
         if(HAZE_SAVES_INPUT STREQUAL HAZE_MAIN_LOOP_PATCHED)
             set(HAZE_MAIN_LOOP_PATCHED "${HAZE_SAVES_OUTPUT}")
+        endif()
+        if(HAZE_SAVES_INPUT STREQUAL HAZE_KERNEL_TRACE_PATCHED)
+            set(HAZE_KERNEL_TRACE_PATCHED "${HAZE_SAVES_OUTPUT}")
         endif()
     endforeach()
     set(HAZE_SAVES_FLAGS)
@@ -583,7 +619,7 @@ if(PORT_ENABLE_SPU)
     file(GLOB SPU_LIFTED CONFIGURE_DEPENDS "${SPU_DIR}/*/spu_recomp.c")
     if(SPU_LIFTED)
         # Patch a build-local copy, never the shared generated/game sources.
-        set(HAZE_IDLE_SOURCE "${SPU_DIR}/spu_0028_at_00EC7980/spu_recomp.c")
+        set(HAZE_IDLE_SOURCE "${SPU_DIR}/${HAZE_SPU_0028}/spu_recomp.c")
         if(EXISTS "${HAZE_IDLE_SOURCE}")
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             set(HAZE_IDLE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_spu_idle/spu_recomp.c")
@@ -596,9 +632,9 @@ if(PORT_ENABLE_SPU)
             list(REMOVE_ITEM SPU_LIFTED "${HAZE_IDLE_SOURCE}")
             list(APPEND SPU_LIFTED "${HAZE_IDLE_PATCHED}")
             set_property(SOURCE "${HAZE_IDLE_PATCHED}" APPEND PROPERTY
-                INCLUDE_DIRECTORIES "${SPU_DIR}/spu_0028_at_00EC7980")
+                INCLUDE_DIRECTORIES "${SPU_DIR}/${HAZE_SPU_0028}")
         endif()
-        set(HAZE_TRIPLET_SOURCE "${SPU_DIR}/spu_0041_at_00F2E380/spu_recomp.c")
+        set(HAZE_TRIPLET_SOURCE "${SPU_DIR}/${HAZE_SPU_0041}/spu_recomp.c")
         if(EXISTS "${HAZE_TRIPLET_SOURCE}")
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             # Image 42: the audited triplet copy, and whole functions as host
@@ -613,9 +649,9 @@ if(PORT_ENABLE_SPU)
             list(REMOVE_ITEM SPU_LIFTED "${HAZE_TRIPLET_SOURCE}")
             list(APPEND SPU_LIFTED "${HAZE_TRIPLET_PATCHED}")
             set_property(SOURCE "${HAZE_TRIPLET_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES
-                "${SPU_DIR}/spu_0041_at_00F2E380" "${CMAKE_CURRENT_SOURCE_DIR}")
+                "${SPU_DIR}/${HAZE_SPU_0041}" "${CMAKE_CURRENT_SOURCE_DIR}")
         endif()
-        set(HAZE_CURSOR_SOURCE "${SPU_DIR}/spu_0039_at_00F1C100/spu_recomp.c")
+        set(HAZE_CURSOR_SOURCE "${SPU_DIR}/${HAZE_SPU_0039}/spu_recomp.c")
         if(EXISTS "${HAZE_CURSOR_SOURCE}")
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             # Image 40 (occlusion culling): native cursor pairs and fused hot
@@ -630,9 +666,9 @@ if(PORT_ENABLE_SPU)
             list(REMOVE_ITEM SPU_LIFTED "${HAZE_CURSOR_SOURCE}")
             list(APPEND SPU_LIFTED "${HAZE_CURSOR_PATCHED}")
             set_property(SOURCE "${HAZE_CURSOR_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES
-                "${SPU_DIR}/spu_0039_at_00F1C100" "${CMAKE_CURRENT_SOURCE_DIR}")
+                "${SPU_DIR}/${HAZE_SPU_0039}" "${CMAKE_CURRENT_SOURCE_DIR}")
         endif()
-        set(HAZE_JOB0_SOURCE "${SPU_DIR}/spu_0029_at_00EC9A80/spu_recomp.c")
+        set(HAZE_JOB0_SOURCE "${SPU_DIR}/${HAZE_SPU_0029}/spu_recomp.c")
         if(EXISTS "${HAZE_JOB0_SOURCE}")
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             set(HAZE_JOB0_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_job0_capture/spu_recomp.c")
@@ -645,16 +681,21 @@ if(PORT_ENABLE_SPU)
             list(REMOVE_ITEM SPU_LIFTED "${HAZE_JOB0_SOURCE}")
             list(APPEND SPU_LIFTED "${HAZE_JOB0_PATCHED}")
             set_property(SOURCE "${HAZE_JOB0_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES
-                "${SPU_DIR}/spu_0029_at_00EC9A80" "${CMAKE_CURRENT_SOURCE_DIR}")
+                "${SPU_DIR}/${HAZE_SPU_0029}" "${CMAKE_CURRENT_SOURCE_DIR}")
         endif()
-        set(HAZE_JOB13_SOURCE "${SPU_DIR}/spu_0031_at_00ECEC00/spu_recomp.c")
+        set(HAZE_JOB13_SOURCE "${SPU_DIR}/${HAZE_SPU_0031}/spu_recomp.c")
         if(EXISTS "${HAZE_JOB13_SOURCE}")
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             set(HAZE_JOB13_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_job13_native/spu_recomp.c")
             # Image 32 (effects): audited arithmetic and the particle loop as
-            # host code (haze_img32_particles.c).
+            # host code (haze_img32_particles.c). 01.36 rewrote the particle
+            # loop, so it gets the arithmetic alone until the loop is ported.
+            set(HAZE_JOB13_COMMAND img32-particles)
+            if(HAZE_GAME_VERSION STREQUAL "01.36")
+                set(HAZE_JOB13_COMMAND job13-native)
+            endif()
             add_custom_command(OUTPUT "${HAZE_JOB13_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} img32-particles
+                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} ${HAZE_JOB13_COMMAND}
                     "${HAZE_JOB13_SOURCE}" "${HAZE_JOB13_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_JOB13_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -662,10 +703,10 @@ if(PORT_ENABLE_SPU)
             list(REMOVE_ITEM SPU_LIFTED "${HAZE_JOB13_SOURCE}")
             list(APPEND SPU_LIFTED "${HAZE_JOB13_PATCHED}")
             set_property(SOURCE "${HAZE_JOB13_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES
-                "${SPU_DIR}/spu_0031_at_00ECEC00" "${CMAKE_CURRENT_SOURCE_DIR}")
+                "${SPU_DIR}/${HAZE_SPU_0031}" "${CMAKE_CURRENT_SOURCE_DIR}")
         endif()
         # Image 41's track key search runs as host code (haze_img41_native.c).
-        set(HAZE_IMG41_SOURCE "${SPU_DIR}/spu_0040_at_00F21800/spu_recomp.c")
+        set(HAZE_IMG41_SOURCE "${SPU_DIR}/${HAZE_SPU_0040}/spu_recomp.c")
         if(EXISTS "${HAZE_IMG41_SOURCE}")
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             set(HAZE_IMG41_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_img41_native/spu_recomp.c")
@@ -678,7 +719,7 @@ if(PORT_ENABLE_SPU)
             list(REMOVE_ITEM SPU_LIFTED "${HAZE_IMG41_SOURCE}")
             list(APPEND SPU_LIFTED "${HAZE_IMG41_PATCHED}")
             set_property(SOURCE "${HAZE_IMG41_PATCHED}" APPEND PROPERTY INCLUDE_DIRECTORIES
-                "${SPU_DIR}/spu_0040_at_00F21800" "${CMAKE_CURRENT_SOURCE_DIR}")
+                "${SPU_DIR}/${HAZE_SPU_0040}" "${CMAKE_CURRENT_SOURCE_DIR}")
         endif()
         list(LENGTH SPU_LIFTED SPU_IMAGE_COUNT)
         message(STATUS "Lifted SPU:      ${SPU_IMAGE_COUNT} image(s)")
@@ -793,8 +834,9 @@ if(SPU_SOURCES)
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img41_native.c" ${HAZE_SPU_FLOAT_AVX2_SOURCES}
             APPEND PROPERTY COMPILE_OPTIONS -O2)
     endif()
-    if(NOT HAZE_JOB13_PATCHED)
-        # The image-32 particle kernel calls the 01.00 translation by name.
+    if(NOT HAZE_JOB13_PATCHED OR HAZE_GAME_VERSION STREQUAL "01.36")
+        # The image-32 particle kernel calls the 01.00 translation by name, and
+        # 01.36 runs image 32 without it (job13-native only).
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/haze_img32_particles_avx2.c"
             PROPERTY HEADER_FILE_ONLY ON)
@@ -920,7 +962,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 if(HAZE_RSX_PROFILE OR HAZE_JOB_DIAGNOSTICS)
     set_property(SOURCE "${HAZE_MAIN_LOOP_PATCHED}" main.cpp haze_job_profile.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS HAZE_JOB_PROFILE)
-    set_property(SOURCE "${HAZE_MAIN_LOOP_PATCHED}" main.cpp haze_job_trace.cpp
+    # 01.36 moves the trace's kernel boundary into its own module.
+    set_property(SOURCE "${HAZE_MAIN_LOOP_PATCHED}" ${HAZE_KERNEL_TRACE_PATCHED} main.cpp haze_job_trace.cpp
         haze_job0_capture.cpp "${HAZE_JOB0_PATCHED}"
         APPEND PROPERTY COMPILE_DEFINITIONS HAZE_JOB_TRACE)
 endif()
@@ -1012,6 +1055,11 @@ if(HAZE_GAME_VERSION STREQUAL "01.36")
     set(HAZE_APP_0136 1)
 endif()
 set_property(SOURCE haze_startup_guest.cpp haze_title.cpp haze_guest_pacer.cpp haze_quit_guest.cpp
+    haze_vp_upload.cpp haze_job_wait.cpp haze_job_profile.cpp haze_producer_profile.cpp
+    haze_bulk_fill.cpp haze_slot_copy.cpp haze_benchmark_clock.cpp haze_camera.cpp
+    haze_audio_guest.cpp haze_menu_pointer.cpp haze_native_menu.cpp haze_menu_guest.cpp haze_player_profile_guest.cpp
+    haze_save_status.cpp haze_img40_native.c haze_img40_native_avx2.c
+    haze_img41_native.c haze_img41_native_avx2.c haze_spu_idle.c haze_job0_capture.cpp haze_job0_kernel.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS HAZE_APP_0136=${HAZE_APP_0136})
 
 # The lifted translation units are machine-generated and can run to hundreds of

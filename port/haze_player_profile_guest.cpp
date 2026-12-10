@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "haze_player_profile.h"
 
 extern "C" void ps3_hle_register_ctx(uint32_t,const char*,void(*)(ppu_context*));
@@ -38,13 +39,13 @@ void haze_player_profile_register() {
 }
 
 void haze_player_profile_tick() {
-    // Audited BLUS30094 setter 004D31F8 copies a display name to profile+4d.
+    // Audited BLUS30094 setter 004D31F8 (01.36: 004DE1A0, relocated) copies a display name to profile+4d.
     // 004D3228 writes the separate key at +d; do not rename that key or the
     // savedata directory. The header and LAN player setup use the display name.
     constexpr uint32_t code[]={0x3863004d,0x7c0802a6,0x38a00040,0x78630020};
-    for (unsigned i=0;i<4;++i) if (vm_read32(0x4d31f8+i*4)!=code[i]) return;
+    for (unsigned i=0;i<4;++i) if (vm_read32(HAZE_APP_ADDRESS(0x4d31f8u,0x4de1a0u)+i*4)!=code[i]) return;
     const auto valid=[](uint32_t p) { return p>=0x10000 && p<0xbffff000 && !(p&3); };
-    const auto manager=vm_read32(0xf48de0);
+    const auto manager=vm_read32(HAZE_APP_ADDRESS(0xf48de0u,0xf694e0u));
     if (!valid(manager)) return;
     // 004E6F20(manager, 0): first local profile; other split-screen profiles
     // retain their own display names.

@@ -30,5 +30,6 @@ int main() {
     next=haze_save_begin(0xe71ac8); assert(!haze_save_is_settings()); haze_save_finished(next,0);
     haze_save_settings_arm(true); haze_save_settings_arm(false);
     next=haze_save_begin(0xe71ac8); assert(!haze_save_is_settings()); haze_save_finished(next,0);
+    assert(haze_save_is_profile_stat(0xe71a58) && !haze_save_is_profile_stat(0xe71ac8));
     std::puts("Native save status: worker completion, launch failure and stale results passed.");
 }

@@ -17,8 +17,24 @@ import hashlib
 
 PREFIX = 'spu_0031_at_00ECEC00_spu_func_'
 IMAGE_DIGEST = '98222b50bfa6fa2015ee9b9e1e592eae11c166b05f57c46136ce69d5c925a694'
+# Application 01.36's image 32, renamed to the 01.00 image by
+# scripts/patches/port.py. The square root (0xDA08) and the division (0xEB10)
+# are the same code with the same registers 0xB78 and 0xB80 bytes earlier,
+# and the constants they read are 0xB80 bytes earlier with the same values.
+# The square root's callers return to 0x9938 and 0x9BA8 and still read only
+# r1, r3 and r80 up afterwards (scripts/spu_liveness.py).
+IMAGE_DIGEST_0136 = '90df1d599543450a7f184ead913f016ef910e798af16241a8580c7a93f1d2a4a'
+ADDRESSES_0136 = {
+    '0000DA08': '0000CE90', '0000EB10': '0000DF90', '0000EB24': '0000DFA4', '0000EB38': '0000DFB8',
+    '0xEB24': '0xDFA4', '0xEB38': '0xDFB8', '0xA180': '0x9938', '0xA450': '0x9BA8',
+    '0xf3d0u': '0xe850u', '0xf3e0u': '0xe860u', '0xf3f0u': '0xe870u', '0xf400u': '0xe880u',
+    '0xf410u': '0xe890u', '0xf270u': '0xe6f0u', '0xf2e0u': '0xe760u', '0xf580u': '0xea00u',
+    '0xf590u': '0xea10u', '0xf5a0u': '0xea20u', '0xf5b0u': '0xea30u',
+}
 INCLUDE = '#include "spu_helpers.h"'
 HEADER = INCLUDE + '\n#include "haze_job13_native.h"'
+# Where haze_job13_native_divide.h finds the borrow shuffle on 01.36.
+HEADER_0136 = INCLUDE + '\n#define HAZE_JOB13_BORROW_SHUFFLE 0xe760u\n#include "haze_job13_native.h"'
 DIVIDE_ENTRY = 'void ' + PREFIX + '0000EB10(spu_context* ctx) {'
 DIVIDE_ANCHOR = '        { ctx->pc = 0xEB38; g_spu_trampoline_fn = ' + PREFIX + '0000EB38; return; }'
 DIVIDE_INSERT = ('        if (haze_job13_native_ready(ctx) && haze_job13_native_divide_prefix(ctx)) {\n'
@@ -111,14 +127,26 @@ def function_body(source, entry):
     return source[begin:source.index('\n}\n', begin)]
 
 
+def versioned(text, addresses):
+    for old, new in addresses.items():
+        text = text.replace(old, new)
+    return text
+
+
 def patch(source):
-    if hashlib.sha256(source.encode()).hexdigest() != IMAGE_DIGEST:
+    digest = hashlib.sha256(source.encode()).hexdigest()
+    if digest not in (IMAGE_DIGEST, IMAGE_DIGEST_0136):
         raise ValueError('Haze image-32 source changed; re-audit the native effects arithmetic')
-    if source.count(INCLUDE) != 1 or source.count(DIVIDE_ENTRY) != 1 or source.count(SQRT_ENTRY) != 1:
+    addresses = ADDRESSES_0136 if digest == IMAGE_DIGEST_0136 else {}
+    divide_entry, divide_anchor, divide_insert, sqrt_entry, sqrt_reference, wrapper = (
+        versioned(text, addresses) for text in
+        (DIVIDE_ENTRY, DIVIDE_ANCHOR, DIVIDE_INSERT, SQRT_ENTRY, SQRT_REFERENCE, WRAPPER))
+    header = HEADER_0136 if addresses else HEADER
+    if source.count(INCLUDE) != 1 or source.count(divide_entry) != 1 or source.count(sqrt_entry) != 1:
         raise ValueError('Image-32 native arithmetic boundaries are not unique')
-    divide = function_body(source, DIVIDE_ENTRY)
-    if divide.count(DIVIDE_ANCHOR) != 1:
+    divide = function_body(source, divide_entry)
+    if divide.count(divide_anchor) != 1:
         raise ValueError('Image-32 division entry changed')
-    source = source.replace(divide, divide.replace(DIVIDE_ANCHOR, DIVIDE_INSERT + DIVIDE_ANCHOR), 1)
-    source = source.replace(SQRT_ENTRY, SQRT_REFERENCE, 1)
-    return source.replace(INCLUDE, HEADER, 1) + WRAPPER
+    source = source.replace(divide, divide.replace(divide_anchor, divide_insert + divide_anchor), 1)
+    source = source.replace(sqrt_entry, sqrt_reference, 1)
+    return source.replace(INCLUDE, header, 1) + wrapper

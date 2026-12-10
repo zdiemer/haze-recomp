@@ -30,17 +30,17 @@ void (*tab_hook)(ppu_context*)=nullptr;
 extern "C" void ppu_register_function(uint64_t a,void (*fn)(ppu_context*)) {
     assert(a==0x95ea8); tab_hook=fn;
 }
-void func_00099418(ppu_context*) { ++original_calls; }
-void func_002F6C50(ppu_context* c) { c->gpr[3]=eligible; }
-void func_002F99A8(ppu_context* c) { write_float(c->gpr[4]+4,.2f); }
-void func_00318E18(ppu_context* c) {
+void func_00095EA8(ppu_context*) { ++original_calls; }
+void func_002EFC20(ppu_context* c) { c->gpr[3]=eligible; }
+void func_002F2978(ppu_context* c) { write_float(c->gpr[4]+4,.2f); }
+void func_00311060(ppu_context* c) {
     auto& remaining=memory[c->gpr[3]+8]; c->gpr[3]=remaining ? tab : 0; remaining=0;
 }
-void func_00099DF8(ppu_context* c) {
+void func_00098038(ppu_context* c) {
     assert(c->gpr[4]==tabs && c->gpr[5]==tab && c->fpr[1]==-1.);
     write_float(c->gpr[3],.3f); write_float(c->gpr[3]+8,.4f);
 }
-void func_0030CFC0(ppu_context* c) {
+void func_00305510(ppu_context* c) {
     assert(c->gpr[3]==tabs && c->gpr[4]==42); ++selection_calls;
 }
 uint32_t vm_read32(uint64_t a) { return memory[a]; }

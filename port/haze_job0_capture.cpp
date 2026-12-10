@@ -1,4 +1,5 @@
 #include "haze_job0_capture.h"
+#include "haze_app_version.h"
 
 #if defined(HAZE_JOB_TRACE) && defined(_WIN32)
 
@@ -25,7 +26,9 @@ constexpr std::size_t kDirectoryBytes = 2048;
 constexpr std::size_t kGatePathBytes = 2048;
 constexpr std::uint64_t kGatePollMs = 250;
 
-constexpr unsigned kCapturePcs[kSiteCount] = {0x3408u, 0x36F0u, 0x3F48u};
+// 01.36 moved the two kernel loops and has no 0x3F48 site (prepare_job0_oracle.py).
+constexpr unsigned kCapturePcs[kSiteCount] = {HAZE_APP_ADDRESS(0x3408u, 0x3410u),
+                                              HAZE_APP_ADDRESS(0x36F0u, 0x3710u), 0x3F48u};
 
 struct CaptureRecord {
     std::atomic<unsigned> ready{0};

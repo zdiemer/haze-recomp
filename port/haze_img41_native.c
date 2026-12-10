@@ -1,5 +1,6 @@
 #include "haze_img41_native.h"
 
+#include "haze_app_version.h"
 #include "haze_spu_float.h"
 
 #include <stdio.h>
@@ -14,13 +15,17 @@
 // for any track or output alignment, not only the usual one. Float arithmetic
 // gives the SPU's exact results (see haze_img41_track.inc).
 
+// In application 01.36's image 41 the functions these kernels replace and
+// reach are the same code 8 bytes later (scripts/patches/patch_img41_native.py);
+// its data is where it was. Code addresses are 01.00's plus IMG41_CODE.
+#define IMG41_CODE HAZE_APP_ADDRESS(0u, 8u)
 enum {
-    KEY_TABLE = 0x74B4,        // 0x7450's jump table, one word per key format
-    KEY_HALF_TIME = 0x74D0,    // u16 key time in 1/1024 units
-    KEY_FLOAT_TIME = 0x7528,   // float key time
+    KEY_TABLE = 0x74B4 + IMG41_CODE,       // 0x7450's jump table, one word per key format
+    KEY_HALF_TIME = 0x74D0 + IMG41_CODE,   // u16 key time in 1/1024 units
+    KEY_FLOAT_TIME = 0x7528 + IMG41_CODE,  // float key time
     KEY_FORMATS = 7,
-    VALUE_TABLE = 0x8F2C,      // 0x8ED8's jump table, one word per key format
-    QUAT_LANES = 0xF1A0,       // the three stored lanes for each dropped lane
+    VALUE_TABLE = 0x8F2C + IMG41_CODE,     // 0x8ED8's jump table, one word per key format
+    QUAT_LANES = 0xF1A0,                   // the three stored lanes for each dropped lane
 };
 static const uint32_t s_key_table[KEY_FORMATS] = {
     KEY_FLOAT_TIME, KEY_FLOAT_TIME, KEY_HALF_TIME, KEY_FLOAT_TIME,
@@ -29,7 +34,8 @@ static const uint32_t s_key_table[KEY_FORMATS] = {
 // Formats 0-6: floats, u16 in [-1, 1] after a float or u16 time, u16 in
 // [-8, 8] after either, and smallest-three quaternions after either.
 static const uint32_t s_value_table[KEY_FORMATS] = {
-    0x8F48, 0x9324, 0x92A4, 0x9224, 0x91A8, 0x90D0, 0x8FB0,
+    0x8F48 + IMG41_CODE, 0x9324 + IMG41_CODE, 0x92A4 + IMG41_CODE, 0x9224 + IMG41_CODE,
+    0x91A8 + IMG41_CODE, 0x90D0 + IMG41_CODE, 0x8FB0 + IMG41_CODE,
 };
 static const uint32_t s_epsilon = 0x3727C5ACu;  // 1e-5
 static const uint32_t s_time_unit = 0x3A800000u; // 2^-10

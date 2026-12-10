@@ -233,7 +233,7 @@ class SlotCopySource(unittest.TestCase):
             sdk = self.sdk.resolve()
             command = [
                 self.compiler, "/nologo", "/std:c++17", "/O2", "/EHsc",
-                f"/I{work}", f"/I{sdk / 'runtime/ppu'}", f"/I{sdk / 'include'}",
+                f"/I{work}", f"/I{ROOT / 'port'}", f"/I{sdk / 'runtime/ppu'}", f"/I{sdk / 'include'}",
                 str(work / "fixture.cpp"), str(sdk / "runtime/ppu/ppu_native_memory.cpp"),
                 "/Fo" + str(work) + "\\", "/Fe:" + str(exe),
             ]

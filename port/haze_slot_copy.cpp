@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "ppu_native_memory.h"
 
 #include <atomic>
@@ -11,7 +12,7 @@ extern "C" uint8_t* vm_base;
 extern "C" uint32_t g_null_sweep_hi;
 
 namespace {
-constexpr uint64_t kAuditedCallsite = 0x00682798ull;
+constexpr uint64_t kAuditedCallsite = HAZE_APP_ADDRESS(0x00682798ull, 0x0068E5B0ull);
 constexpr uint32_t kSlotBytes = 0x1450u;
 constexpr uint32_t kCopyOffset = 0x10u;
 constexpr uint32_t kCopyBytes = 0x1410u;

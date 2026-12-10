@@ -118,6 +118,7 @@ done:
 }
 
 #ifdef SPU_FLOAT_NATIVE_HOST
+#include "haze_app_version.h"
 #include "haze_spu_float.h"
 #include "haze_spu_region.h"
 #include <stdatomic.h>
@@ -475,7 +476,8 @@ static inline int32_t after(int32_t i, int32_t n) { return n > i + 1 ? i + 1 : 0
 
 static inline int level(uint32_t a, uint32_t b) { return spu_float_canonical(a) == spu_float_canonical(b); }
 
-#define OCCLUSION_DEPTH 0x8000u     // 256 floats per row
+// 256 floats per row; 01.36 moved the image's data up 0x80 bytes.
+#define OCCLUSION_DEPTH HAZE_APP_ADDRESS(0x8000u, 0x8080u)
 #define ROW_WIDTH 0x43800000u       // 256.0
 
 // 0x56C0: one row from ceil(left.x) to floor(right.x), clamped to the row,

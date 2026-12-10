@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "haze_menu.h"
 #include "haze_quit.h"
 #ifdef _WIN32
@@ -22,6 +23,14 @@ void haze_player_profile_tick();
 namespace {
 extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 constexpr uint32_t gateway=0xfffe7300;
+// 01.36 (#240): see haze_menu_pointer.cpp. Only the GUI context's fields from
+// +170 moved (+0x10); its +48/+50/+54, the manager, registry, widget, binding
+// and text-component fields are unchanged. The changed guest functions called
+// here differ only in those context offsets and in vtable slots (+8).
+constexpr uint32_t kToc=HAZE_APP_ADDRESS(0xe94ee0u,0xeb6618u);
+constexpr uint32_t kManager=HAZE_APP_ADDRESS(0xf48dd4u,0xf694d4u);
+constexpr uint32_t kPopupPanel=HAZE_APP_ADDRESS(0xde5ca8u,0xe05f38u);
+constexpr uint32_t kContextWidgets=HAZE_APP_ADDRESS(0x1f0u,0x200u);  // data, count, stride
 uint32_t serial=0,registered_manager=0,callback_storage=0;
 uint32_t target_page=0,target_context=0;
 uint32_t return_widget=0;
@@ -64,7 +73,7 @@ std::unordered_set<uint32_t> popup_panels;
 bool valid(uint32_t p) { return p>=0x10000 && p<0xbffff000 && !(p&3); }
 uint32_t call(ppu_context* ctx,void(*fn)(ppu_context*),uint64_t a=0,uint64_t b=0,uint64_t c=0,uint64_t d=0,uint64_t e=0) {
     const auto saved=*ctx; auto trampoline=g_trampoline_fn; g_trampoline_fn=nullptr;
-    ctx->gpr[1]-=0x10000; ctx->gpr[2]=0xe94ee0;
+    ctx->gpr[1]-=0x10000; ctx->gpr[2]=kToc;
     ctx->gpr[3]=a; ctx->gpr[4]=b; ctx->gpr[5]=c; ctx->gpr[6]=d; ctx->gpr[7]=e;
     fn(ctx);
     while (g_trampoline_fn) { auto next=g_trampoline_fn; g_trampoline_fn=nullptr; next(ctx); }
@@ -76,13 +85,13 @@ bool reserve_children(void* owner,uint32_t parent,uint32_t required) {
     if(required>1024 || count>required || !valid(old)) return false;
     const auto temporary=uint32_t(ctx->gpr[1])-0x5400;
     const uint64_t saved[]={vm_read64(temporary),vm_read64(temporary+8)};
-    call(ctx,func_0069DE00,temporary,UINT32_MAX,std::max(required,16u),8);
+    call(ctx,HAZE_APP_FUNCTION(func_00692068, func_0069DE00),temporary,UINT32_MAX,std::max(required,16u),8);
     const auto replacement=vm_read32(temporary+8);
     bool success=valid(replacement) && vm_read32(temporary)>=required;
     if(success) {
         for(uint32_t i=0;i<count;++i) vm_write64(replacement+i*8,vm_read64(old+i*8));
         vm_write32(temporary+4,count);
-        call(ctx,func_0069DDA8,parent+0x5c);
+        call(ctx,HAZE_APP_FUNCTION(func_00692010, func_0069DDA8),parent+0x5c);
         vm_write64(parent+0x5c,vm_read64(temporary)); vm_write64(parent+0x64,vm_read64(temporary+8));
     }
     vm_write64(temporary,saved[0]); vm_write64(temporary+8,saved[1]);
@@ -132,7 +141,7 @@ void label(ppu_context* ctx,uint32_t widget,const std::string& text) {
     const auto component=vm_read32(widget+0x14c);
     if (!valid(component)) return;
     const auto scratch=uint32_t(ctx->gpr[1])-0x5000;
-    put(scratch,text); call(ctx,func_00329388,component,scratch);
+    put(scratch,text); call(ctx,HAZE_APP_FUNCTION(func_003210F8, func_00329388),component,scratch);
 }
 uint32_t create(ppu_context* ctx,const std::string& type,const std::string& name,const std::string& properties) {
     std::string definition=properties;
@@ -151,26 +160,26 @@ uint32_t create(ppu_context* ctx,const std::string& type,const std::string& name
     const auto stack=uint32_t(ctx->gpr[1]);
     const auto parser=stack-0xf000,dictionary=stack-0xd800,text=stack-0xc000,key=stack-0x5800;
     put(text,source); vm_write8(text+uint32_t(source.size())+1,0); put(key,name);
-    call(ctx,func_007BA928,dictionary,UINT32_MAX);
-    call(ctx,func_0079A8A0,parser,dictionary,dictionary,0,0);
+    call(ctx,HAZE_APP_FUNCTION(func_007AD8D0, func_007BA928),dictionary,UINT32_MAX);
+    call(ctx,HAZE_APP_FUNCTION(func_0078D878, func_0079A8A0),parser,dictionary,dictionary,0,0);
     uint32_t root=0,widget=0;
-    if (call(ctx,func_00799E80,parser,text,source.size()+2,key,0)) {
-        call(ctx,func_007996F0,parser,0,0); root=call(ctx,func_0079A6D8,parser);
+    if (call(ctx,HAZE_APP_FUNCTION(func_0078CE58, func_00799E80),parser,text,source.size()+2,key,0)) {
+        call(ctx,HAZE_APP_FUNCTION(func_0078C6C8, func_007996F0),parser,0,0); root=call(ctx,HAZE_APP_FUNCTION(func_0078D6B0, func_0079A6D8),parser);
         if (root) {
-            const auto node=call(ctx,func_00797B70,root,key);
-            if (node) widget=call(ctx,func_002C3658,node,key,0,0,0);
+            const auto node=call(ctx,HAZE_APP_FUNCTION(func_0078AB58, func_00797B70),root,key);
+            if (node) widget=call(ctx,HAZE_APP_FUNCTION(func_002BC7B0, func_002C3658),node,key,0,0,0);
         }
     }
     vm_write32(parser+0x20,root);
-    call(ctx,func_00799E50,parser); call(ctx,func_007BA9F8,dictionary);
+    call(ctx,HAZE_APP_FUNCTION(func_0078CE28, func_00799E50),parser); call(ctx,HAZE_APP_FUNCTION(func_007AD9A0, func_007BA9F8),dictionary);
     if (widget && release) bindings[widget]=release;
     return widget;
 }
 bool attach(ppu_context* ctx,uint32_t widget) {
     if (!valid(widget)) return false;
-    const auto parent=call(ctx,func_0031C1A8,widget+0x40,vm_read32(widget+0xcc));
+    const auto parent=call(ctx,HAZE_APP_FUNCTION(func_003141D0, func_0031C1A8),widget+0x40,vm_read32(widget+0xcc));
     if (!valid(parent) || vm_read32(parent+0x60)>=vm_read32(parent+0x5c)) return false;
-    call(ctx,func_002EDC48,parent,widget); return true;
+    call(ctx,HAZE_APP_FUNCTION(func_002E6C20, func_002EDC48),parent,widget); return true;
 }
 void action_callback(ppu_context* ctx) {
     const auto owner=uint32_t(ctx->gpr[3]);
@@ -216,17 +225,17 @@ void action_callback(ppu_context* ctx) {
     ctx->gpr[3]=1;
 }
 bool register_callback(ppu_context* ctx) {
-    const auto manager=vm_read32(0xf48dd4);
+    const auto manager=vm_read32(kManager);
     if (!valid(manager)) return false;
     if (registered_manager==manager) return true;
     const auto registry=vm_read32(manager+0x1530);
     if (!valid(registry) || vm_read32(registry+0x26c)>=25) return false;
-    if (!callback_storage) callback_storage=call(ctx,func_00460630,64,0);
+    if (!callback_storage) callback_storage=call(ctx,HAZE_APP_FUNCTION(func_00455B50, func_00460630),64,0);
     if (!valid(callback_storage)) return false;
-    vm_write32(callback_storage,gateway); vm_write32(callback_storage+4,0xe94ee0);
+    vm_write32(callback_storage,gateway); vm_write32(callback_storage+4,kToc);
     put(callback_storage+8,"pcNativeMenuAction");
     ppu_register_function(gateway,action_callback);
-    call(ctx,func_003166A0,manager,callback_storage+8,callback_storage);
+    call(ctx,HAZE_APP_FUNCTION(func_0030E688, func_003166A0),manager,callback_storage+8,callback_storage);
     registered_manager=manager; return true;
 }
 void bind(ppu_context* ctx,uint32_t widget,Action action,const char* event="onRelease") {
@@ -235,14 +244,14 @@ void bind(ppu_context* ctx,uint32_t widget,Action action,const char* event="onRe
         bindings[widget]=create(ctx,"menuevent",next_id(),"owner = \""+id(widget)+"\"\nevent = \""+event+
             "\"\ncommand = \"callbackWithMenu\"\nrepeat = \"true\"\nplatforms = \"k_ps3\"\ncmd-string1 = \"pcNativeMenuAction\"\n");
     }
-    if (valid(bindings[widget]) && !vm_read32(bindings[widget]+0x348)) call(ctx,func_002EF0F0,bindings[widget]);
+    if (valid(bindings[widget]) && !vm_read32(bindings[widget]+0x348)) call(ctx,HAZE_APP_FUNCTION(func_002E8200, func_002EF0F0),bindings[widget]);
     // A page's original event list is restored when the PC view closes.
     // Reuse the existing event object when the page is opened again.
     if (std::strcmp(event,"onPageBack")==0 && valid(bindings[widget])) {
         if (!vm_read32(widget+0x74) && !vm_read32(widget+0x7c)) {
             // Use the native array allocator and ownership bit. Its destructor
             // (002F6120 -> 00692010) then frees the slot with the matching heap.
-            call(ctx,func_0069DE00,widget+0x74,UINT32_MAX,1,4);
+            call(ctx,HAZE_APP_FUNCTION(func_00692068, func_0069DE00),widget+0x74,UINT32_MAX,1,4);
         }
         const auto list=vm_read32(widget+0x7c);
         if (valid(list) && vm_read32(widget+0x74)) {
@@ -262,7 +271,7 @@ void hide_children(ppu_context* ctx,Page& page) {
     vm_write32(stack,0); vm_write32(stack+4,page.page+0x58);
     vm_write32(stack+8,vm_read32(page.page+0x60)); vm_write32(stack+12,page.context);
     for (;;) {
-        const auto child=call(ctx,func_00318E18,stack);
+        const auto child=call(ctx,HAZE_APP_FUNCTION(func_00311060, func_00318E18),stack);
         if (!valid(child)) break;
         page.original_children.push_back({child,vm_read32(child+0x30)});
         vm_write32(child+0x30,vm_read32(child+0x30)&~3u);
@@ -288,7 +297,7 @@ void restore_children(ppu_context* ctx,bool hide_custom=true) {
         if (valid(title)) {
             if (found->second.title_mode==1) label(ctx,displayed.page,found->second.title);
             else {
-                if (vm_read32(title+0x1f8)) call(ctx,func_006D5758,vm_read32(title+0x1f4));
+                if (vm_read32(title+0x1f8)) call(ctx,HAZE_APP_FUNCTION(func_006C9518, func_006D5758),vm_read32(title+0x1f4));
                 vm_write32(title+0x1f4,found->second.title_id);
                 vm_write32(title+0x1f8,0);
             }
@@ -512,10 +521,10 @@ bool build(ppu_context* ctx,const HazeMenuView& view) {
         if (!cache.used.count(widget)) vm_write32(widget+0x30,vm_read32(widget+0x30)&~3u);
         const auto found=bindings.find(widget);
         if (found!=bindings.end() && valid(found->second) && !vm_read32(found->second+0x348))
-            call(ctx,func_002EF0F0,found->second);
+            call(ctx,HAZE_APP_FUNCTION(func_002E8200, func_002EF0F0),found->second);
     }
-    call(ctx,func_00321C98,target_context,next.container);  // TODO(01.36): re-audit changed guest function (was func_00319840)
-    if (first) call(ctx,func_002F67B0,first);  // TODO(01.36): re-audit changed guest function (was func_002EF780)
+    call(ctx,HAZE_APP_FUNCTION(func_00319840, func_00321C98),target_context,next.container);
+    if (first) call(ctx,HAZE_APP_FUNCTION(func_002EF780, func_002F67B0),first);
     displayed=std::move(next); refresh=false;
     haze_menu_presented(view.generation);
     std::fprintf(stderr,"[native-menu] View %s: section=%zu widgets=%zu modal=%u\n",view.title.c_str(),section,cache.widgets.size(),view.modal.revision);
@@ -577,7 +586,7 @@ void skip_disabled_default(ppu_context* ctx) {
     // before the page's own opening highlight has been drawn; moving it then
     // leaves the bar and hint on the old row.
     if (++ticks<10) return;
-    const auto count=vm_read32(target_context+0x1f4),data=vm_read32(target_context+0x1f0),stride=vm_read32(target_context+0x1f8);
+    const auto count=vm_read32(target_context+kContextWidgets+4),data=vm_read32(target_context+kContextWidgets),stride=vm_read32(target_context+kContextWidgets+8);
     if (!valid(data) || count>65536 || stride<8 || stride>0x100) return;
     for (uint32_t i=0;i<count;++i) {
         const auto widget=vm_read32(data+i*stride);
@@ -585,7 +594,7 @@ void skip_disabled_default(ppu_context* ctx) {
         const auto flags=vm_read32(widget+0x30);
         const auto wanted=visible|can_highlight|default_highlight|selected;
         if ((flags&(wanted|enabled))!=wanted) continue;
-        const auto parent=call(ctx,func_0031C1A8,widget+0x40,target_context);
+        const auto parent=call(ctx,HAZE_APP_FUNCTION(func_003141D0, func_0031C1A8),widget+0x40,target_context);
         if (!valid(parent)) return;
         const auto rows=vm_read32(parent+0x60),items=vm_read32(parent+0x64);
         if (!valid(items) || rows>1024) return;
@@ -595,7 +604,7 @@ void skip_disabled_default(ppu_context* ctx) {
         std::unordered_map<uint32_t,uint32_t> by_handle;
         for (uint32_t k=0;k<count;++k) {
             const auto other=vm_read32(data+k*stride);
-            if (valid(other) && call(ctx,func_0031C1A8,other+0x40,target_context)==parent)
+            if (valid(other) && call(ctx,HAZE_APP_FUNCTION(func_003141D0, func_0031C1A8),other+0x40,target_context)==parent)
                 by_handle[vm_read32(other+0x28)]=other;
         }
         uint32_t at=rows;
@@ -606,7 +615,7 @@ void skip_disabled_default(ppu_context* ctx) {
             const auto next=found->second;
             const auto next_flags=vm_read32(next+0x30);
             if ((next_flags&(visible|enabled|can_highlight))!=(visible|enabled|can_highlight)) continue;
-            call(ctx,func_002F67B0,next);  // TODO(01.36): re-audit changed guest function (was func_002EF780)
+            call(ctx,HAZE_APP_FUNCTION(func_002EF780, func_002F67B0),next);
             std::fprintf(stderr,"[haze-menu] opening highlight moved from disabled %s to %s\n",
                          id(widget).c_str(),id(next).c_str());
             ticks=120;
@@ -623,19 +632,19 @@ void haze_native_popup_material(ppu_context* ctx,uint32_t widget) {
     // The original nine-slice owns corner coverage. Fill its interior using
     // Haze's own textured-quad renderer, including the widget's live opacity.
     // Procedural horizontal grain needs no copied game asset or host overlay.
-    if (!valid(widget) || (vm_read32(widget)!=0xde5ca8 && !popup_panels.count(widget))) return;
+    if (!valid(widget) || (vm_read32(widget)!=kPopupPanel && !popup_panels.count(widget))) return;
     const auto style=vm_read32(widget+0xdc);
     if (!valid(style) || ctx->gpr[1]<0x20000) return;
     const auto saved=*ctx;
     const auto scratch=uint32_t(ctx->gpr[1])-0x5400;
-    call(ctx,func_002F99A8,widget,scratch);  // TODO(01.36): re-audit changed guest function (was func_002F2978)
+    call(ctx,HAZE_APP_FUNCTION(func_002F2978, func_002F99A8),widget,scratch);
     auto number=[](uint32_t address) {
         const auto bits=vm_read32(address); float value; std::memcpy(&value,&bits,4); return value;
     };
     const float left=number(scratch),top=number(scratch+4),right=number(scratch+8),bottom=number(scratch+12);
     const float alpha=number(widget+0x100)*number(widget+0xec);
     if (!std::isfinite(left+top+right+bottom+alpha) || right<=left || bottom<=top || alpha<=0) return;
-    call(ctx,func_006FDBE0,vm_read32(style+0x4a8));
+    call(ctx,HAZE_APP_FUNCTION(func_006F16D0, func_006FDBE0),vm_read32(style+0x4a8));
     constexpr int lines=192,segments=4;
     const float inset=.006f,x0=left+inset,x1=right-inset,y0=top+inset,y1=bottom-inset;
     for (int y=0;y<lines;++y) {
@@ -655,14 +664,14 @@ void haze_native_popup_material(ppu_context* ctx,uint32_t widget) {
             ctx->fpr[6]=ctx->fpr[7]=0.; ctx->fpr[8]=ctx->fpr[9]=1.;
             ctx->fpr[10]=shade; ctx->fpr[11]=shade; ctx->fpr[12]=shade;
             ctx->fpr[13]=std::clamp(alpha,0.f,1.f);
-            call(ctx,func_00701C70);
+            call(ctx,HAZE_APP_FUNCTION(func_006F5768, func_00701C70));
         }
     }
     *ctx=saved;
 }
 // A widget of the context by resource name, from its registry table.
 uint32_t named(uint32_t context,const char* name) {
-    const auto count=vm_read32(context+0x1f4),data=vm_read32(context+0x1f0),stride=vm_read32(context+0x1f8);
+    const auto count=vm_read32(context+kContextWidgets+4),data=vm_read32(context+kContextWidgets),stride=vm_read32(context+kContextWidgets+8);
     if (!valid(data) || count>65536 || stride<8 || stride>0x100) return 0;
     for (uint32_t i=0;i<count;++i) {
         const auto widget=vm_read32(data+i*stride);
@@ -674,7 +683,7 @@ void haze_native_menu_page(ppu_context* ctx,uint32_t page) {
     if (!valid(page)) return;
     const auto name=id(page);
     const bool main=name=="fefl_KS_page2",pause=name=="ingm_DC_page1";
-    const auto manager=vm_read32(0xf48dd4);
+    const auto manager=vm_read32(kManager);
     const auto context=valid(manager) ? vm_read32(manager+0x48):0;
     if (displayed.generation && (page!=displayed.page || context!=displayed.context)) {
         // The previous context may already have been destroyed. Only touch its
@@ -701,7 +710,7 @@ void haze_native_menu_page(ppu_context* ctx,uint32_t page) {
     for (unsigned i=0;i<(main ? 3u:1u);++i) {
         const auto widget=create(ctx,"text",next_id(),props(parent,int(i)));
         if (!widget || !attach(ctx,widget)) return;
-        const auto container=call(ctx,func_0031C1A8,widget+0x40,target_context);
+        const auto container=call(ctx,HAZE_APP_FUNCTION(func_003141D0, func_0031C1A8),widget+0x40,target_context);
         const auto count=vm_read32(container+0x60),items=vm_read32(container+0x64);
         const auto last=vm_read64(items+(count-1)*8);
         for (uint32_t j=count-1;j>0;--j) vm_write64(items+j*8,vm_read64(items+(j-1)*8));
@@ -743,7 +752,7 @@ void haze_native_menu_context_reset(ppu_context* ctx,uint32_t context) {
 }
 void haze_native_menu_tick(ppu_context* ctx) {
     haze_player_profile_tick();
-    const auto manager=vm_read32(0xf48dd4);
+    const auto manager=vm_read32(kManager);
     if (!valid(manager) || !valid(target_page)) return;
     if (vm_read32(manager+0x48)!=target_context) return;
     const auto view=haze_menu_view();
@@ -761,23 +770,24 @@ void haze_native_menu_tick(ppu_context* ctx) {
     if (coop.generation && coop.generation==view.generation &&
         view.page==(coop.host ? HazeMenuPage::CoopHost:HazeMenuPage::CoopJoin) &&
         id(target_page)==(coop.host ? "fefl_KS_page26":"fefl_KS_page27") &&
-        vm_read32(0xe3b3c8)==0xb2c38 && vm_read32(0xe3a6a8)==0x975f0 && valid(callback_storage)) {
+        vm_read32(HAZE_APP_ADDRESS(0xe3b3c8u,0xe5bd80u))==HAZE_APP_ADDRESS(0xb2c38u,0xb5d30u) &&
+        vm_read32(HAZE_APP_ADDRESS(0xe3a6a8u,0xe5aff0u))==HAZE_APP_ADDRESS(0x975f0u,0x991f8u) && valid(callback_storage)) {
         restore_children(ctx); displayed={};
         haze_menu_command({view.generation,HazeMenuCommandKind::Departed});
         if (coop.host) {
             // The retail callback reads the original connection toggle. The
             // bridge carries this LAN session over the authenticated room.
-            const auto count=vm_read32(target_context+0x1f4),data=vm_read32(target_context+0x1f0),stride=vm_read32(target_context+0x1f8);
+            const auto count=vm_read32(target_context+kContextWidgets+4),data=vm_read32(target_context+kContextWidgets),stride=vm_read32(target_context+kContextWidgets+8);
             if(valid(data) && count<=65536 && stride>=8 && stride<=0x100 && uint64_t(data)+uint64_t(count)*stride<0xc0000000)
                 for(uint32_t i=0;i<count;++i) {
                     const auto widget=vm_read32(data+i*stride);
                     if(id(widget)=="fefl_KS_tggl8") vm_write32(widget+0x170,0);
                 }
-            call(ctx,func_000B5D30);
+            call(ctx,HAZE_APP_FUNCTION(func_000B2C38, func_000B5D30));
         } else {
-            call(ctx,func_000991F8);
+            call(ctx,HAZE_APP_FUNCTION(func_000975F0, func_000991F8));
             put(callback_storage+40,"fefl_KS_page12");
-            call(ctx,func_000AD508,callback_storage+40);
+            call(ctx,HAZE_APP_FUNCTION(func_000AAC48, func_000AD508),callback_storage+40);
         }
         return;
     }
@@ -788,14 +798,14 @@ void haze_native_menu_tick(ppu_context* ctx) {
             const auto origin=main_roots.find(return_widget);
             const auto selected=origin!=main_roots.end() && origin->second==target_page &&
                 valid(return_widget) && vm_read32(return_widget+0xcc)==target_context ? return_widget:target_page;
-            call(ctx,func_00321C98,target_context,selected);  // TODO(01.36): re-audit changed guest function (was func_00319840)
-            if (selected!=target_page) call(ctx,func_002F67B0,selected);  // TODO(01.36): re-audit changed guest function (was func_002EF780)
+            call(ctx,HAZE_APP_FUNCTION(func_00319840, func_00321C98),target_context,selected);
+            if (selected!=target_page) call(ctx,HAZE_APP_FUNCTION(func_002EF780, func_002F67B0),selected);
             displayed={}; return;
         }
         if (displayed.generation && view.generation==displayed.generation && view.pop) {
             // The popped native page owns its visibility. Keep its pooled
             // children's layout state intact for the next activation.
-            restore_children(ctx,false); call(ctx,func_00323C88,target_context,0);  // TODO(01.36): re-audit changed guest function (was func_0031B7F8)
+            restore_children(ctx,false); call(ctx,HAZE_APP_FUNCTION(func_0031B7F8, func_00323C88),target_context,0);
             displayed={}; target_page=0;
         }
         return;
