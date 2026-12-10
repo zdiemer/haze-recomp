@@ -1011,7 +1011,7 @@ set(HAZE_APP_0136 0)
 if(HAZE_GAME_VERSION STREQUAL "01.36")
     set(HAZE_APP_0136 1)
 endif()
-set_property(SOURCE haze_startup_guest.cpp haze_title.cpp
+set_property(SOURCE haze_startup_guest.cpp haze_title.cpp haze_guest_pacer.cpp haze_quit_guest.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS HAZE_APP_0136=${HAZE_APP_0136})
 
 # The lifted translation units are machine-generated and can run to hundreds of

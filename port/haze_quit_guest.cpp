@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "haze_quit.h"
 #include "haze_audio_settings.h"
 #include <atomic>
@@ -50,7 +51,7 @@ void haze_quit_resume_guest() {
 void haze_quit_guest_page(ppu_context* ctx) {
 #ifdef _WIN32
     if (!ctx || (quit_guest::owner && ctx->thread_id!=quit_guest::owner)) return;
-    const auto manager=vm_read32(0xf48dd4);
+    const auto manager=vm_read32(HAZE_APP_ADDRESS(0xf48dd4,0xf694d4));
     if (!quit_guest::pointer(manager)) return;
     const auto context=vm_read32(manager+0x48);
     if (!quit_guest::pointer(context)) return;
@@ -77,7 +78,7 @@ void haze_quit_guest_tick(ppu_context* ctx) {
     const auto offer=haze_quit_offer();
     const auto audio=haze_audio_state();
     ResetEvent(quit_guest::resume_event);
-    if (!haze_quit_poll(offer.available ? offer.generation : 0,vm_read32(0x137a390)!=0,
+    if (!haze_quit_poll(offer.available ? offer.generation : 0,vm_read32(HAZE_APP_ADDRESS(0x137a390,0x13a3210))!=0,
         audio.phase==HazeAudioPhase::Queued || audio.phase==HazeAudioPhase::Saving)) return;
     // Hold the producer at the audited common frame boundary. Rendering and
     // the window thread continue; cancellation releases the unchanged frame.
