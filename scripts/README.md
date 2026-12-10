@@ -106,6 +106,14 @@ A changed target can be ported by hand (`HAND` in `version_port.py`):
 address constants, function descriptors and vtables across matched functions.
 `--lookup` queries the map. Native code selects moved guest addresses with
 `HAZE_APP_ADDRESS` (`port/haze_app_version.h`).
+
+A function-map pair that is "relocated" (identical apart from addresses) can
+still be the wrong counterpart when 01.00 has a family of functions that
+differ only in one structure offset and 01.36 shifted that structure. The GUI
+manager's callback registries moved +4, so 01.00's `0030E688` (+1530) has a
+byte-identical 01.36 twin `003166A0` that registers into another registry.
+Its real counterpart is `003165B8` (+1534). Confirm native calls into such
+families against the code that consumes the structure, or against the callers.
 `version_counterparts.py`, `version_vtables.py` and `version_rename.py` help
 port native references to changed functions. `version_words.py` finds the
 01.36 counterparts of instruction words that native hooks guard on, such as a
