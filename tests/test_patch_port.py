@@ -110,8 +110,12 @@ def test_committed_table():
         if 'unneeded' in record:
             continue
         forward, inverse = {}, {}
+        module = (ROOT / 'scripts/patches' / f'patch_{name.replace("-", "_")}.py').read_text(encoding='utf-8')
         for old, function in record['functions'].items():
             assert function['module'].startswith('ppu_recomp_'), function
+            if 'changed_lines' in function:
+                # A hand-audited body: its patch module must accept it explicitly.
+                assert function['old_sha256'] in module, (name, old)
             for a, b in function['pairs']:
                 assert port.TOKEN.fullmatch(a) and port.TOKEN.fullmatch(b), (a, b)
                 assert forward.setdefault(a, b) == b and inverse.setdefault(b, a) == a, (name, a, b)

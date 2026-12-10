@@ -5,6 +5,12 @@ DIGESTS = {
     '00721F48': '1e693edfb13e25df9abb67530474b3f98bbfab473cfe5d1d4a2b95f723a3fdbc',
     '007222B0': '0abab85dad859ac6e92fe67898d08e9958238178132c96bb1db0adc5b464439d',
 }
+# 01.36 (#240), in 01.00 addresses (scripts/patches/port_0136.json): the worker
+# passes different thread-launch arguments; its result store and exit call,
+# where this patch observes it, are unchanged.
+DIGESTS_0136 = {
+    '007222B0': 'f4c92e67bcba82a1c34efe56d5c94d78d22c64aa23ebcb8f455ba8d7a207a5d4',
+}
 
 def patch(source):
     for address,digest in DIGESTS.items():
@@ -14,7 +20,7 @@ def patch(source):
         start=source.index(entry)
         end=source.index('\nvoid ',start+len(entry))
         original=source[start:end]
-        if hashlib.sha256(original.encode()).hexdigest()!=digest:
+        if hashlib.sha256(original.encode()).hexdigest() not in (digest, DIGESTS_0136.get(address)):
             raise ValueError('Native save function changed; audit '+address)
         if address=='00721F48':
             body=original.replace(entry,entry+'\n        extern uint64_t haze_save_begin(uint32_t);\n        extern void haze_save_launched(uint64_t,int32_t);\n        const uint64_t haze_save_ticket=haze_save_begin((uint32_t)ctx->gpr[3]);',1)

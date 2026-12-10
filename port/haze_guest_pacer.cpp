@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include "haze_frame_pacer_settings.h"
 #include "haze_benchmark_clock.h"
 #include <cstdio>
@@ -13,9 +14,11 @@
 int haze_guest_pacer_bypass()
 {
 #ifdef _WIN32
-    static const bool supported = vm_read32(0xE94EE0-0x7D70)==0xE35AE0 &&
-        vm_read32(0xE35AE0-0x7FFC)==0x169F484 &&
-        vm_read32(0xE35AE0-0x7F90)==0x1028B90;
+    // The main loop's minimal-TOC table and the two globals its pacing reads.
+    constexpr uint32_t toc=HAZE_APP_ADDRESS(0xE94EE0,0xEB6618), table=HAZE_APP_ADDRESS(0xE35AE0,0xE562F0);
+    static const bool supported = vm_read32(toc-0x7D70)==table &&
+        vm_read32(table-0x7FFC)==HAZE_APP_ADDRESS(0x169F484,0x16E82D4) &&
+        vm_read32(table-0x7F90)==HAZE_APP_ADDRESS(0x1028B90,0x10519B0);
     static const char* control=std::getenv("HAZE_FRAME_PACER_FILE");
     static int enabled=[] {
         return haze_native_pacer_selected(std::getenv("HAZE_NATIVE_FRAME_PACER"),

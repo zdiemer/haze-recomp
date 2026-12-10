@@ -89,8 +89,23 @@ passes `--game-version 01.36`. The tool then applies only the patches in
 function is rewritten to its 01.00 text, patched by the audited transform, and
 mapped back to its 01.36 addresses (`patches/port.py`).
 
-`version_port.py` writes that table from both lifts and the function map from
-`version_map.py`. A target must differ from 01.00 only in addresses.
+`version_port.py` writes that table from both lifts, both ELFs, the function
+map from `version_map.py` and the data map from `version_data_map.py`. Most
+targets must differ from 01.00 only in addresses.
+
+A changed target can be ported by hand (`HAND` in `version_port.py`):
+- Only lines that match apart from addresses supply address pairs. Their calls
+  must be function-map counterparts or imports with the same NID.
+- TOC loads are translated by the data each entry points at.
+- A 01.36-only token that would collide with a 01.00 address gets a marked
+  `0xF0136…` stand-in.
+- `--review <dir>` writes each such target's difference from 01.00 for audit.
+  The patch module then lists the reviewed digest explicitly.
+
+`version_data_map.py` maps 01.00 data addresses to 01.36. It aligns TOC loads,
+address constants, function descriptors and vtables across matched functions.
+`--lookup` queries the map. Native code selects moved guest addresses with
+`HAZE_APP_ADDRESS` (`port/haze_app_version.h`).
 `version_counterparts.py`, `version_vtables.py` and `version_rename.py` help
 port native references to changed functions.
 
