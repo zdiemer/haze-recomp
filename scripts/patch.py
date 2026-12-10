@@ -9,6 +9,8 @@ from pathlib import Path
 import runpy
 import sys
 
+from patches import port
+
 
 PATCHES = (
     'audio-tick', 'bulk-fill', 'character-lod', 'field-of-view', 'field-of-view-visor', 'guest-pacer', 'img32-particles', 'img40-native', 'img41-native', 'img42-native', 'job0-capture', 'job0-kernel',
@@ -44,10 +46,14 @@ LATIN1_PATCHES = {'audio-tick', 'character-lod', 'field-of-view', 'field-of-view
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--game-version', default=port.DEFAULT_VERSION, choices=tuple(port.VERSIONS),
+                        help='application version of the lift (patches are audited on 01.00; '
+                             'see scripts/patches/port.py)')
     parser.add_argument('command', choices=(*PATCHES, *ORACLES))
     parser.add_argument('arguments', nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     command = parser.parse_args()
     name = command.command
+    version = command.game_version
     if name in ORACLES:
         sys.argv = [f'{parser.prog} {name}', *command.arguments]
         runpy.run_module('patches.' + ORACLES[name], run_name='__main__')
@@ -69,7 +75,12 @@ def main():
                    for path in args.sources}
         if len(sources) != len(args.sources):
             raise ValueError('stack-saves: module names must be unique')
-        results, dropped = module.patch_modules(sources, poison=args.poison)
+        if not port.supports(name, version):
+            print(f'stack-saves: not ported to {version}; modules left unpatched')
+            args.cr_locals = False
+            results, dropped = dict(sources), 0
+        else:
+            results, dropped = module.patch_modules(sources, poison=args.poison)
         localized = 0
         if args.cr_locals:
             from patches import ppu_cr_locals
@@ -97,7 +108,8 @@ def main():
     if name == 'slot-copy':
         arguments.add_argument('--memmove-source', type=Path, required=True)
     args = arguments.parse_args(command.arguments)
-    if name in REGISTRATIONS and REGISTRATIONS[name] not in args.registration.read_text():
+    if name in REGISTRATIONS and port.supports(name, version) and \
+            REGISTRATIONS[name] not in args.registration.read_text():
         raise ValueError(f'{name}: runtime image registration changed; re-audit before patching')
 
     # Preserve each transform's original source decoding and output encoding.
@@ -109,11 +121,12 @@ def main():
         source = (args.source.read_bytes().replace(b'\r\n', b'\n').decode('latin1')
                   if name in LATIN1_PATCHES else args.source.read_text(encoding=encoding))
         extra = []
-        if name == 'bulk-fill':
-            extra.append(args.caller_source.read_text())
-        elif name == 'slot-copy':
-            extra.append(args.memmove_source.read_text())
-        result = module.patch(source, *extra)
+        if port.supports(name, version):
+            if name == 'bulk-fill':
+                extra.append(args.caller_source.read_text())
+            elif name == 'slot-copy':
+                extra.append(args.memmove_source.read_text())
+        result = port.apply(name, version, source, lambda text: module.patch(text, *extra))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if name in LATIN1_PATCHES:
         args.output.write_bytes(result.encode('latin1'))

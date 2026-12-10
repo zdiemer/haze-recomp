@@ -73,8 +73,24 @@ option(HAZE_GUEST_PATCHES "Apply the audited generated-code patches to the PPU l
 
 # All transformations share a CLI and may import other audited patch modules.
 set(HAZE_PATCH_TOOL "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patch.py")
-file(GLOB HAZE_PATCH_MODULES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patches/*.py")
+file(GLOB HAZE_PATCH_MODULES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patches/*.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/patches/*.json")
 set(HAZE_PATCH_DEPENDS "${HAZE_PATCH_TOOL}" ${HAZE_PATCH_MODULES})
+
+# The patches are audited on application 01.00. On 01.36 the tool applies the
+# ones scripts/patches/port_0136.json maps and leaves the rest out.
+set(HAZE_GAME_VERSION "01.00")
+get_filename_component(HAZE_PROVENANCE "${RECOMP_DIR}/../provenance.json" ABSOLUTE)
+if(EXISTS "${HAZE_PROVENANCE}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${HAZE_PROVENANCE}")
+    file(READ "${HAZE_PROVENANCE}" HAZE_PROVENANCE_TEXT)
+    string(JSON HAZE_ELF_SHA256 ERROR_VARIABLE HAZE_PROVENANCE_ERROR GET "${HAZE_PROVENANCE_TEXT}" elf_sha256)
+    if(HAZE_ELF_SHA256 STREQUAL "d127c382ba1cdc2fea220e8636586af96950f66705fb89f67799c5cc61f68432")
+        set(HAZE_GAME_VERSION "01.36")
+    endif()
+endif()
+message(STATUS "Application:     ${HAZE_GAME_VERSION}")
+set(HAZE_PATCH_COMMAND "${HAZE_PATCH_TOOL}" --game-version "${HAZE_GAME_VERSION}")
 
 # Restore the audited local jump table in a build-local copy of the old lift.
 # Fresh lifter output is deliberately rejected until its changed body is audited.
@@ -83,10 +99,10 @@ if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_DISPATCH_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_DISPATCH_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_local_dispatch/ppu_recomp_000.cpp")
     add_custom_command(OUTPUT "${HAZE_DISPATCH_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" local-dispatch
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} local-dispatch
             "${HAZE_DISPATCH_SOURCE}" "${HAZE_DISPATCH_PATCHED}"
         # The visor-element pass lives in the same module.
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" field-of-view-visor
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} field-of-view-visor
             "${HAZE_DISPATCH_PATCHED}" "${HAZE_DISPATCH_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_DISPATCH_SOURCE}"
         VERBATIM)
@@ -101,39 +117,39 @@ if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_PACER_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_PACER_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_guest_pacer/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_PACER_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" guest-pacer
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} guest-pacer
             "${HAZE_PACER_SOURCE}" "${HAZE_PACER_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_PACER_SOURCE}"
         VERBATIM)
     set(HAZE_JOB_WAIT_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_job_wait/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_JOB_WAIT_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" job-wait
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} job-wait
             "${HAZE_PACER_PATCHED}" "${HAZE_JOB_WAIT_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_PACER_PATCHED}"
         VERBATIM)
     set(HAZE_VP_UPLOAD_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_vp_upload/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_VP_UPLOAD_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" vp-upload
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} vp-upload
             "${HAZE_JOB_WAIT_PATCHED}" "${HAZE_VP_UPLOAD_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_JOB_WAIT_PATCHED}"
         VERBATIM)
     list(REMOVE_ITEM RECOMP_SOURCES "${HAZE_PACER_SOURCE}")
     set(HAZE_JOB_TRACE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_job_trace/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_JOB_TRACE_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" job-dispatch-trace
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} job-dispatch-trace
             "${HAZE_VP_UPLOAD_PATCHED}" "${HAZE_JOB_TRACE_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_VP_UPLOAD_PATCHED}"
         VERBATIM)
     set(HAZE_SLOT_COPY_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_slot_copy/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_SLOT_COPY_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" slot-copy
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} slot-copy
             "${HAZE_JOB_TRACE_PATCHED}" --memmove-source "${RECOMP_DIR}/ppu_recomp_005.cpp"
             "${HAZE_SLOT_COPY_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_JOB_TRACE_PATCHED}" "${RECOMP_DIR}/ppu_recomp_005.cpp"
         VERBATIM)
     set(HAZE_PRODUCER_PROFILE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_producer_profile/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_PRODUCER_PROFILE_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" producer-profile
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} producer-profile
             "${HAZE_SLOT_COPY_PATCHED}" "${HAZE_PRODUCER_PROFILE_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_SLOT_COPY_PATCHED}"
         VERBATIM)
@@ -142,15 +158,15 @@ if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_PACER_SOURCE}")
     # Compose with the performance patches; compile one copy of this translation unit.
     set(HAZE_SAVE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_save/ppu_recomp_003.cpp")
     add_custom_command(OUTPUT "${HAZE_SAVE_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" save-status
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} save-status
             "${HAZE_PRODUCER_PROFILE_PATCHED}" "${HAZE_SAVE_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" audio-tick
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} audio-tick
             "${HAZE_SAVE_PATCHED}" "${HAZE_SAVE_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" teammate-name
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} teammate-name
             "${HAZE_SAVE_PATCHED}" "${HAZE_SAVE_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" texture-fade
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} texture-fade
             "${HAZE_SAVE_PATCHED}" "${HAZE_SAVE_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" field-of-view
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} field-of-view
             "${HAZE_SAVE_PATCHED}" "${HAZE_SAVE_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_PRODUCER_PROFILE_PATCHED}"
         VERBATIM)
@@ -161,9 +177,9 @@ if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_PACER_SOURCE}")
     if(WIN32)
         set(HAZE_MOVIE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_movie/ppu_recomp_003.cpp")
         add_custom_command(OUTPUT "${HAZE_MOVIE_PATCHED}"
-            COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" movie-poll
+            COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} movie-poll
                 "${HAZE_SAVE_PATCHED}" "${HAZE_MOVIE_PATCHED}"
-            COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" startup-splash
+            COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} startup-splash
                 "${HAZE_MOVIE_PATCHED}" "${HAZE_MOVIE_PATCHED}"
             DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_SAVE_PATCHED}"
             VERBATIM)
@@ -183,7 +199,7 @@ if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_BULK_FILL_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_BULK_FILL_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_bulk_fill/ppu_recomp_006.cpp")
     add_custom_command(OUTPUT "${HAZE_BULK_FILL_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" bulk-fill
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} bulk-fill
             "${HAZE_BULK_FILL_SOURCE}" "${HAZE_BULK_FILL_PATCHED}"
             --caller-source "${RECOMP_DIR}/ppu_recomp_003.cpp"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_BULK_FILL_SOURCE}"
@@ -202,7 +218,7 @@ if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_MENU_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_MENU_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_menu/ppu_recomp_001.cpp")
     add_custom_command(OUTPUT "${HAZE_MENU_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" menu-input
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} menu-input
             "${HAZE_MENU_SOURCE}" "${HAZE_MENU_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_MENU_SOURCE}"
         VERBATIM)
@@ -218,9 +234,9 @@ if(HAZE_GUEST_PATCHES AND EXISTS "${HAZE_TITLE_SOURCE}")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_TITLE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_title/ppu_recomp_002.cpp")
     add_custom_command(OUTPUT "${HAZE_TITLE_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" title-prompt
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} title-prompt
             "${HAZE_TITLE_SOURCE}" "${HAZE_TITLE_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" job-list-wait
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} job-list-wait
             "${HAZE_TITLE_PATCHED}" "${HAZE_TITLE_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_TITLE_SOURCE}"
         VERBATIM)
@@ -234,13 +250,13 @@ if(HAZE_GUEST_PATCHES AND EXISTS "${RECOMP_DIR}/ppu_recomp_001.cpp")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_MENU_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_menu_pages/ppu_recomp_001.cpp")
     add_custom_command(OUTPUT "${HAZE_MENU_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" menu-pages
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} menu-pages
             "${HAZE_MENU_SOURCE}" "${HAZE_MENU_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" menu-material
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} menu-material
               "${HAZE_MENU_PATCHED}" "${HAZE_MENU_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" menu-lifetime
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} menu-lifetime
               "${HAZE_MENU_PATCHED}" "${HAZE_MENU_PATCHED}"
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" character-lod
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} character-lod
               "${HAZE_MENU_PATCHED}" "${HAZE_MENU_PATCHED}"
         DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_MENU_SOURCE}"
         VERBATIM)
@@ -269,7 +285,8 @@ option(HAZE_ELIDE_STACK_SAVES "Drop unread callee-save stores from lifted PPU mo
 option(HAZE_STACK_SAVES_POISON "Store a marker in place of each dropped callee save" OFF)
 option(HAZE_PPU_CR_LOCALS "Keep each lifted PPU function's condition register in a local" ON)
 option(HAZE_SPU_NATIVE_VALIDATE "Check every native SPU replacement call against the translation" OFF)
-if(HAZE_GUEST_PATCHES AND HAZE_ELIDE_STACK_SAVES)
+# Not yet ported to 01.36; skipping the pass there keeps unchanged modules' objects.
+if(HAZE_GUEST_PATCHES AND HAZE_ELIDE_STACK_SAVES AND HAZE_GAME_VERSION STREQUAL "01.00")
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(HAZE_SAVES_DIR "${CMAKE_CURRENT_BINARY_DIR}/haze_stack_saves")
     set(HAZE_SAVES_INPUTS)
@@ -298,7 +315,7 @@ if(HAZE_GUEST_PATCHES AND HAZE_ELIDE_STACK_SAVES)
         list(APPEND HAZE_SAVES_FLAGS --cr-locals)
     endif()
     add_custom_command(OUTPUT ${HAZE_SAVES_OUTPUTS}
-        COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" stack-saves
+        COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} stack-saves
             "${HAZE_SAVES_DIR}" ${HAZE_SAVES_INPUTS} ${HAZE_SAVES_FLAGS}
         DEPENDS ${HAZE_PATCH_DEPENDS} ${HAZE_SAVES_INPUTS}
         VERBATIM)
@@ -347,7 +364,7 @@ if(WIN32)
     set(HAZE_SAVEDATA_SOURCE "${PS3RECOMP_DIR}/libs/system/cellSaveData.c")
     set(HAZE_SAVEDATA_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/haze_savedata/cellSaveData.c")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${HAZE_SAVEDATA_SOURCE}" ${HAZE_PATCH_DEPENDS})
-    execute_process(COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" savedata
+    execute_process(COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} savedata
         "${HAZE_SAVEDATA_SOURCE}" "${CMAKE_CURRENT_SOURCE_DIR}" "${HAZE_SAVEDATA_OUTPUT}"
         RESULT_VARIABLE HAZE_SAVEDATA_RESULT)
     if(NOT HAZE_SAVEDATA_RESULT EQUAL 0)
@@ -571,7 +588,7 @@ if(PORT_ENABLE_SPU)
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             set(HAZE_IDLE_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_spu_idle/spu_recomp.c")
             add_custom_command(OUTPUT "${HAZE_IDLE_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" spu-idle
+                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} spu-idle
                     "${HAZE_IDLE_SOURCE}" "${HAZE_IDLE_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_IDLE_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -588,7 +605,7 @@ if(PORT_ENABLE_SPU)
             # code (haze_img42_native.c).
             set(HAZE_TRIPLET_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_spu_triplet/spu_recomp.c")
             add_custom_command(OUTPUT "${HAZE_TRIPLET_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" img42-native
+                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} img42-native
                     "${HAZE_TRIPLET_SOURCE}" "${HAZE_TRIPLET_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_TRIPLET_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -605,7 +622,7 @@ if(PORT_ENABLE_SPU)
             # loop regions (haze_spu_region.h).
             set(HAZE_CURSOR_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_native_cursor/spu_recomp.c")
             add_custom_command(OUTPUT "${HAZE_CURSOR_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" img40-native
+                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} img40-native
                     "${HAZE_CURSOR_SOURCE}" "${HAZE_CURSOR_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_CURSOR_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -620,7 +637,7 @@ if(PORT_ENABLE_SPU)
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             set(HAZE_JOB0_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_job0_capture/spu_recomp.c")
             add_custom_command(OUTPUT "${HAZE_JOB0_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" job0-kernel
+                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} job0-kernel
                     "${HAZE_JOB0_SOURCE}" "${HAZE_JOB0_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_JOB0_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -637,7 +654,7 @@ if(PORT_ENABLE_SPU)
             # Image 32 (effects): audited arithmetic and the particle loop as
             # host code (haze_img32_particles.c).
             add_custom_command(OUTPUT "${HAZE_JOB13_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" img32-particles
+                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} img32-particles
                     "${HAZE_JOB13_SOURCE}" "${HAZE_JOB13_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_JOB13_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -653,7 +670,7 @@ if(PORT_ENABLE_SPU)
             find_package(Python3 COMPONENTS Interpreter REQUIRED)
             set(HAZE_IMG41_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/haze_img41_native/spu_recomp.c")
             add_custom_command(OUTPUT "${HAZE_IMG41_PATCHED}"
-                COMMAND "${Python3_EXECUTABLE}" "${HAZE_PATCH_TOOL}" img41-native
+                COMMAND "${Python3_EXECUTABLE}" ${HAZE_PATCH_COMMAND} img41-native
                     "${HAZE_IMG41_SOURCE}" "${HAZE_IMG41_PATCHED}"
                     --registration "${SPU_DIR}/spu_workloads.c"
                 DEPENDS ${HAZE_PATCH_DEPENDS} "${HAZE_IMG41_SOURCE}" "${SPU_DIR}/spu_workloads.c"
@@ -988,6 +1005,14 @@ elseif(MSVC)
         _CRT_SECURE_NO_WARNINGS
     )
 endif()
+# Sources that use HAZE_APP_ADDRESS (haze_app_version.h) for guest addresses
+# that moved in 01.36. Set per source so the lifted modules keep their flags.
+set(HAZE_APP_0136 0)
+if(HAZE_GAME_VERSION STREQUAL "01.36")
+    set(HAZE_APP_0136 1)
+endif()
+set_property(SOURCE haze_startup_guest.cpp haze_title.cpp
+    APPEND PROPERTY COMPILE_DEFINITIONS HAZE_APP_0136=${HAZE_APP_0136})
 
 # The lifted translation units are machine-generated and can run to hundreds of
 # thousands of lines each, so they get their own flags:

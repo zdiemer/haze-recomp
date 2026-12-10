@@ -1,4 +1,5 @@
 #include "ppu_recomp.h"
+#include "haze_app_version.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -11,7 +12,7 @@ constexpr uint32_t start_hash=0xfaf5863e; // STR_CONTROLLERDESCRIPTION_START = {
 bool supported() {
     constexpr uint32_t code[]={0x7ca42a14,0x80630020,0x54a5103a,0x7ca51a14,
         0x78a50020,0x80050000,0x7c630214,0x78630020,0x4e800020};
-    for (uint32_t i=0;i<9;i++) if (vm_read32(0x5451a0+i*4)!=code[i]) return false;
+    for (uint32_t i=0;i<9;i++) if (vm_read32(HAZE_APP_ADDRESS(0x5451a0,0x5505f8)+i*4)!=code[i]) return false;
     return true;
 }
 // Hashes are sorted, with a parallel big-endian u16 row-index table. The five
