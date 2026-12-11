@@ -12,7 +12,7 @@ first run of a scene records a shader cache under local/timedemo/cache so
 measured runs do not compile shaders. Needs a prepared checkout and an
 interactive desktop. The game starts without taking focus and its window is
 kept behind other windows (input comes from the pad file); --foreground shows
-it normally.
+it normally and --desktop runs it on a private desktop, out of sight.
 """
 import argparse
 import ctypes
@@ -143,13 +143,14 @@ def game_env(disc, firmware, private, input_config, pad_file):
     return env
 
 
-def close_window(pid):
+def close_window(pid, desktop=None):
     """Post WM_CLOSE to the game's window so it writes its reports."""
     from ctypes import wintypes
     user32 = ctypes.WinDLL('user32', use_last_error=True)
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.EnumDesktopWindows.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.LPARAM]
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def visit(hwnd, _):
@@ -158,7 +159,152 @@ def close_window(pid):
         if owner.value == pid and title.value.startswith('Haze Recomp'):
             user32.PostMessageW(hwnd, 0x10, 0, 0)
         return True
-    user32.EnumWindows(visit, 0)
+    if desktop:
+        user32.EnumDesktopWindows(desktop, visit, 0)
+    else:
+        user32.EnumWindows(visit, 0)
+
+
+class PrivateDesktop:
+    """A desktop of its own for the game, so its window never shows or takes focus.
+
+    The desktop is never switched to: the game renders and runs, but nothing
+    reaches the user's screen or input. subprocess cannot name a desktop, so
+    this calls CreateProcessW directly."""
+
+    def __init__(self, name):
+        from ctypes import wintypes
+        self.name = name
+        user32 = ctypes.WinDLL('user32', use_last_error=True)
+        user32.CreateDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_void_p, wintypes.DWORD,
+                                          wintypes.DWORD, ctypes.c_void_p]
+        user32.CreateDesktopW.restype = wintypes.HANDLE
+        user32.CloseDesktop.argtypes = [wintypes.HANDLE]
+        self.user32 = user32
+        self.handle = user32.CreateDesktopW(name, None, None, 0, 0x10000000, None)  # GENERIC_ALL
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def launch(self, command, cwd, env, stdout_path, stderr_path):
+        from ctypes import wintypes
+        import msvcrt
+
+        class StartupInfo(ctypes.Structure):
+            _fields_ = [('cb', wintypes.DWORD), ('lpReserved', wintypes.LPWSTR), ('lpDesktop', wintypes.LPWSTR),
+                        ('lpTitle', wintypes.LPWSTR), ('dwX', wintypes.DWORD), ('dwY', wintypes.DWORD),
+                        ('dwXSize', wintypes.DWORD), ('dwYSize', wintypes.DWORD),
+                        ('dwXCountChars', wintypes.DWORD), ('dwYCountChars', wintypes.DWORD),
+                        ('dwFillAttribute', wintypes.DWORD), ('dwFlags', wintypes.DWORD),
+                        ('wShowWindow', wintypes.WORD), ('cbReserved2', wintypes.WORD),
+                        ('lpReserved2', ctypes.c_void_p), ('hStdInput', wintypes.HANDLE),
+                        ('hStdOutput', wintypes.HANDLE), ('hStdError', wintypes.HANDLE)]
+
+        class ProcessInformation(ctypes.Structure):
+            _fields_ = [('hProcess', wintypes.HANDLE), ('hThread', wintypes.HANDLE),
+                        ('dwProcessId', wintypes.DWORD), ('dwThreadId', wintypes.DWORD)]
+
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel32.CreateProcessW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p,
+                                            wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
+                                            ctypes.POINTER(StartupInfo), ctypes.POINTER(ProcessInformation)]
+        files = [open(stdout_path, 'wb'), open(stderr_path, 'wb'), open(os.devnull, 'rb')]
+        handles = [msvcrt.get_osfhandle(f.fileno()) for f in files]
+        for handle in handles:
+            os.set_handle_inheritable(handle, True)
+        startup = StartupInfo(cb=ctypes.sizeof(StartupInfo), lpDesktop=self.name, dwFlags=0x100,  # USESTDHANDLES
+                              hStdOutput=handles[0], hStdError=handles[1], hStdInput=handles[2])
+        info = ProcessInformation()
+        block = ctypes.create_unicode_buffer(''.join(f'{k}={v}\0' for k, v in env.items()) + '\0')
+        line = ctypes.create_unicode_buffer(subprocess.list2cmdline(command))
+        try:
+            if not kernel32.CreateProcessW(None, line, None, None, True,
+                                           0x08000000 | 0x00000400,  # CREATE_NO_WINDOW, UNICODE_ENVIRONMENT
+                                           ctypes.cast(block, ctypes.c_void_p), str(cwd), ctypes.byref(startup),
+                                           ctypes.byref(info)):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            for f in files:
+                f.close()
+        kernel32.CloseHandle(info.hThread)
+        return DesktopProcess(info.hProcess, info.dwProcessId, info.dwThreadId)
+
+    def hold_focus(self, stop):
+        """Keep a placeholder window in the foreground of the private desktop.
+
+        Alone on its desktop the game window would be the foreground window,
+        and the game treats a focused window differently (host controller and
+        pointer input own the menus), unlike a run behind the user's windows.
+        Returns how often the game took the foreground."""
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL('user32', use_last_error=True)
+        user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
+        user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                           ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
+                                           wintypes.HANDLE, wintypes.HANDLE, ctypes.c_void_p]
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        user32.PeekMessageW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
+        user32.DispatchMessageW.argtypes = [ctypes.c_void_p]
+        user32.DestroyWindow.argtypes = [wintypes.HWND]
+        if not user32.SetThreadDesktop(self.handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # WS_POPUP | WS_VISIBLE, 1x1 pixel, on the private desktop only.
+        placeholder = user32.CreateWindowExW(0, 'STATIC', 'haze-timedemo-focus', 0x90000000, 0, 0, 1, 1,
+                                             None, None, None, None)
+        current_thread = ctypes.windll.kernel32.GetCurrentThreadId()
+        message, taken = ctypes.create_string_buffer(64), 0
+        while not stop.wait(.1):
+            while user32.PeekMessageW(message, None, 0, 0, 1):  # PM_REMOVE
+                user32.DispatchMessageW(message)
+            foreground = user32.GetForegroundWindow()
+            if foreground != placeholder:
+                taken += 1
+                thread = user32.GetWindowThreadProcessId(foreground, None) if foreground else 0
+                if thread:
+                    user32.AttachThreadInput(current_thread, thread, True)
+                user32.SetForegroundWindow(placeholder)
+                if thread:
+                    user32.AttachThreadInput(current_thread, thread, False)
+        user32.DestroyWindow(placeholder)
+        return taken
+
+    def close(self):
+        if self.handle:
+            self.user32.CloseDesktop(self.handle)
+            self.handle = None
+
+
+class DesktopProcess:
+    """The parts of subprocess.Popen the runner uses, for a CreateProcessW child."""
+
+    def __init__(self, handle, pid, tid):
+        from ctypes import wintypes
+        self.handle, self.pid, self.tid, self.returncode = handle, pid, tid, None
+        self.kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        self.kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        self.kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+
+    def wait(self, timeout=None):
+        from ctypes import wintypes
+        if self.returncode is None:
+            if self.kernel32.WaitForSingleObject(self.handle, 0xFFFFFFFF if timeout is None else int(timeout*1000)):
+                raise subprocess.TimeoutExpired('game', timeout)
+            code = wintypes.DWORD(); self.kernel32.GetExitCodeProcess(self.handle, ctypes.byref(code))
+            self.returncode = code.value
+        return self.returncode
+
+    def poll(self):
+        try:
+            return self.wait(0)
+        except subprocess.TimeoutExpired:
+            return None
+
+    def kill(self):
+        self.kernel32.TerminateProcess(self.handle, 1)
 
 
 def keep_behind(pid, stop):
@@ -234,8 +380,13 @@ def parse_args(argv=None):
     parser.add_argument('--sample-renderer', action='store_true', help='sample the renderer window thread')
     parser.add_argument('--stack-depth', type=int, help='frames per sampled stack (default 24, or 16 with --sample-all; at most 64)')
     parser.add_argument('--keep-intro', action='store_true', help='do not auto-skip logos and attract')
-    parser.add_argument('--foreground', action='store_true',
-                        help='show the game window normally instead of behind other windows')
+    shown = parser.add_mutually_exclusive_group()
+    shown.add_argument('--foreground', action='store_true',
+                       help='show the game window normally instead of behind other windows')
+    shown.add_argument('--desktop', action='store_true',
+                       help='run the game on a private desktop: its window never appears or takes focus '
+                            '(e.g. during a screen share). Frame times may differ from a visible window, '
+                            'so compare such runs only with each other')
     parser.add_argument('--frames', action='store_true',
                         help='dump a frame before each menu press into local/timedemo/out/STEM-frames')
     parser.add_argument('--attempts', type=int, default=2, help='sessions to try when menu navigation misses')
@@ -272,7 +423,7 @@ def run(args):
     else:
         shutil.copytree(cache_seed, private/'shader-cache')
     # The game writes its installed data; each run starts from the disc copy.
-    shutil.copytree(disc/'game', private/'hdd0')
+    shutil.copytree(disc/'game', private/'hdd0'/'game')  # /dev_hdd0/game/<title>
     Path(f'{prefix}-input.ini').write_text(benchmark_input(ROOT/'config'/'input.ini', not args.keep_intro))
     timeline = Path(f'{prefix}-timeline.csv')
     env = game_env(disc, firmware, private, f'{prefix}-input.ini', f'{prefix}-pad.txt')
@@ -323,15 +474,24 @@ def run(args):
         # The game's first window shows with this instead of activating.
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
+    command = [str(exe), str(disc/'PS3_GAME'/'USRDIR'/'EBOOT.ELF')]
+    desktop = None
     try:
-        child = subprocess.Popen([str(exe), str(disc/'PS3_GAME'/'USRDIR'/'EBOOT.ELF')], cwd=workdir, env=env,
-                                 stdout=stdout.open('wb'), stderr=log.open('wb'),
-                                 creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=startup)
+        if args.desktop:
+            desktop = PrivateDesktop(f'haze-timedemo-{os.getpid()}')
+            child = desktop.launch(command, workdir, env, stdout, log)
+            initial['tid'] = child.tid
+        else:
+            child = subprocess.Popen(command, cwd=workdir, env=env, stdout=stdout.open('wb'), stderr=log.open('wb'),
+                                     creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=startup)
     finally:
         _winapi.CreateProcess = create_process
     print('pid', child.pid, flush=True)
     behind, stop_behind, focused = None, threading.Event(), []
-    if not args.foreground:
+    if desktop:
+        behind = threading.Thread(target=lambda: focused.append(desktop.hold_focus(stop_behind)), daemon=True)
+        behind.start()
+    elif not args.foreground:
         behind = threading.Thread(target=lambda: focused.append(keep_behind(child.pid, stop_behind)), daemon=True)
         behind.start()
     sampler = None
@@ -353,7 +513,7 @@ def run(args):
         press_start(text, pad, wait)
         # START reads the profile on two save-data threads; the main menu
         # follows. Its load time varies, so wait for it rather than a fixed time.
-        loaded, deadline = time.monotonic(), time.monotonic()+60
+        loaded, deadline = time.monotonic(), time.monotonic()+120
         while text().count('name="savedata"') < saves+2:
             if time.monotonic() > deadline:
                 raise NavigationError('the profile never loaded')
@@ -362,16 +522,26 @@ def run(args):
         wait(8)
         for _ in range(3):
             pad('0x4000', 1000); wait(4)
-        wait(2)
-        pad('0x10'); wait(1); pad('0x4000'); wait(.5)
-        Path(f'{prefix}-presses.json').write_text(json.dumps(presses))
+        # The "Continue from last saved game?" dialog defaults to Cancel; UP
+        # selects OK. A press of a few polls is often dropped; 300 moves once.
+        wait(3)
+        pad('0x10', 300); wait(1.5); pad('0x4000'); wait(.5)
         # Continue Campaign reads the checkpoint on a third save-data thread.
-        deadline = time.monotonic()+30
-        while text().count('name="savedata"') < saves+3:
-            if time.monotonic() > deadline:
+        # A lost UP confirms Cancel and closes the dialog; a lost X leaves it
+        # open on OK. Either way X, UP, X recovers (UP from OK is not needed
+        # because the first X then confirms).
+        for retry in range(4):
+            deadline = time.monotonic()+(30 if retry == 3 else 12)
+            while text().count('name="savedata"') < saves+3 and time.monotonic() < deadline:
+                wait(.2)
+            if text().count('name="savedata"') >= saves+3:
+                break
+            if retry == 3:
                 raise NavigationError('Continue Campaign did not load the checkpoint')
-            wait(.2)
-        deadline = time.monotonic()+120
+            print('the checkpoint did not load; confirming Continue Campaign again', flush=True)
+            pad('0x4000', 1000); wait(3); pad('0x10', 300); wait(1.5); pad('0x4000'); wait(.5)
+        Path(f'{prefix}-presses.json').write_text(json.dumps(presses))
+        deadline = time.monotonic()+240
         while not gameplay_started(text()):
             if time.monotonic() > deadline:
                 if args.frames:
@@ -420,11 +590,13 @@ def run(args):
             except subprocess.TimeoutExpired:
                 sampler.kill()
         if child.poll() is None:
-            close_window(child.pid)
+            close_window(child.pid, desktop.handle if desktop else None)
             try:
                 child.wait(30)
             except subprocess.TimeoutExpired:
                 child.kill(); child.wait(10)
+        if desktop:
+            desktop.close()
         for name in ('boot.stderr.log', 'boot.stdout.log'):
             if (workdir/name).exists():
                 shutil.copy2(workdir/name, f'{prefix}-{name}')
