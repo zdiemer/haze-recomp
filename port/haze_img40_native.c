@@ -437,7 +437,11 @@ int haze_img40_face_test(spu_context* ctx)
     // Diagnostics treat the first culling pass as the start of gameplay.
     static atomic_int s_reported;
     if (!atomic_load_explicit(&s_reported, memory_order_relaxed) && !atomic_exchange(&s_reported, 1))
+    {
+        // Scripted runs wait for this one-time line to detect gameplay.
         fprintf(stderr, "[haze-img40-face] host face test running\n");
+        fflush(stderr);
+    }
     finish_return(ctx);
     return 1;
 }

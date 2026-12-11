@@ -120,7 +120,7 @@ def capture(args, chapter):
     # a zero mtime marks it so the capture can wait for that write.
     os.utime(save/'CHCKPNTS.SAV', (0, 0))
     (private/'shader-cache').mkdir()
-    shutil.copytree(disc/'game', private/'hdd0')
+    shutil.copytree(disc/'game', private/'hdd0'/'game')  # /dev_hdd0/game/<title>
     (private/'input.ini').write_text(timedemo.benchmark_input(ROOT/'config'/'input.ini', True))
     env = timedemo.game_env(disc, firmware, private, private/'input.ini', private/'pad.txt')
     if args.frames:
