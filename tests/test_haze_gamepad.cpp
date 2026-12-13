@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include "../port/haze_gamepad.h"
 #include "../port/haze_input_source.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <fstream>
@@ -15,10 +16,12 @@ struct Motors { Uint16 low=0,high=0; };
 static bool SDLCALL rumble(void* user,Uint16 low,Uint16 high) {
     auto* motors=static_cast<Motors*>(user); motors->low=low; motors->high=high; return true;
 }
-static SDL_JoystickID attach(bool custom=false,bool unmapped=false,Motors* motors=nullptr) {
+static SDL_JoystickID attach(bool custom=false,bool unmapped=false,Motors* motors=nullptr,bool motion=false) {
     SDL_VirtualJoystickDesc desc{};
     SDL_INIT_INTERFACE(&desc);
     if (motors) { desc.Rumble=rumble; desc.userdata=motors; }
+    static const SDL_VirtualJoystickSensorDesc sensors[]={{SDL_SENSOR_ACCEL,250},{SDL_SENSOR_GYRO,250}};
+    if (motion) { desc.nsensors=2; desc.sensors=sensors; }
     desc.type=custom ? SDL_JOYSTICK_TYPE_FLIGHT_STICK : SDL_JOYSTICK_TYPE_GAMEPAD;
     desc.naxes=SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons=SDL_GAMEPAD_BUTTON_COUNT;
@@ -260,9 +263,46 @@ int main() {
     haze_gamepad_rumble(1,255); haze_gamepad_rumble(1,255); assert(!first.low && !first.high);
     SDL_CloseJoystick(joy); assert(SDL_DetachVirtualJoystick(silent));
     haze_gamepad_update(); haze_gamepad_rumble(1,255); assert(first.low==65535);
+    // Motion: a controller's accelerometer/gyro becomes SIXAXIS data, and a
+    // bound Shake input swings it for pads without sensors.
+    { std::ofstream ini(config); }
+    haze_gamepad_configure(config.c_str());
+    const auto moving=attach(false,false,nullptr,true); SDL_Delay(510); haze_gamepad_update();
+    joy=SDL_OpenJoystick(moving); assert(joy);
+    SDL_SetJoystickVirtualButton(joy,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    auto motion=haze_gamepad_update(); assert(motion.activity);
+    SDL_SetJoystickVirtualButton(joy,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    auto send=[&](float x,float y,float z,float yaw) {
+        const float accel[3]={x,y,z},gyro[3]={0,yaw,0};
+        assert(SDL_SendJoystickVirtualSensorData(joy,SDL_SENSOR_ACCEL,SDL_GetTicksNS(),accel,3));
+        assert(SDL_SendJoystickVirtualSensorData(joy,SDL_SENSOR_GYRO,SDL_GetTicksNS(),gyro,3));
+        return haze_gamepad_update();
+    };
+    motion=send(0,SDL_STANDARD_GRAVITY,0,0); // Flat and still reads the DS3's rest values.
+    assert(motion.input.sensor_x==512 && motion.input.sensor_y==399 && motion.input.sensor_z==512 && motion.input.sensor_g==512);
+    assert(!motion.activity); // Motion alone does not take over prompts.
+    motion=send(3*SDL_STANDARD_GRAVITY,-SDL_STANDARD_GRAVITY,-2*SDL_STANDARD_GRAVITY,1.5707964f);
+    assert(motion.input.sensor_x==173 && motion.input.sensor_y==625 && motion.input.sensor_z==738 && motion.input.sensor_g==389);
+    motion=send(20*SDL_STANDARD_GRAVITY,0,0,0); assert(motion.input.sensor_x==1); // Clamped, never "no data".
+    { std::ofstream ini(config); ini<<"[Controller]\nMotion=0\n"; }
+    haze_gamepad_configure(config.c_str());
+    motion=send(3*SDL_STANDARD_GRAVITY,0,0,0); assert(!motion.input.sensor_x && !motion.input.sensor_g);
+    { std::ofstream ini(config); ini<<"[Controller]\nMotion=0\n[ControllerBindings]\nShake=back\n"; }
+    haze_gamepad_configure(config.c_str());
+    SDL_SetJoystickVirtualButton(joy,SDL_GAMEPAD_BUTTON_BACK,true);
+    int low=1024,high=0;
+    for (int i=0;i<30;++i) {
+        motion=haze_gamepad_update(); SDL_Delay(10);
+        assert(motion.input.sensor_x && motion.input.sensor_y && motion.input.sensor_z && motion.input.sensor_g);
+        low=std::min<int>(low,motion.input.sensor_x); high=std::max<int>(high,motion.input.sensor_x);
+    }
+    assert(low<250 && high>770);
+    SDL_SetJoystickVirtualButton(joy,SDL_GAMEPAD_BUTTON_BACK,false);
+    assert(!haze_gamepad_update().input.sensor_x);
+    SDL_CloseJoystick(joy); assert(SDL_DetachVirtualJoystick(moving));
     haze_gamepad_shutdown(); assert(!first.low && !first.high);
     std::filesystem::remove(config);
     std::filesystem::remove(mapping);
     std::filesystem::remove(directory);
-    puts("SDL controller hotplug, position mapping, deadzones, analog triggers, activity, rebinds and rumble passed.");
+    puts("SDL controller hotplug, position mapping, deadzones, analog triggers, activity, rebinds, rumble and motion passed.");
 }

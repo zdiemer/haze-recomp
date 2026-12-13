@@ -125,6 +125,27 @@ are unaffected by this fallback. Applying new bindings requires neutral input
 before navigation resumes. The host mapper suppresses gameplay input while
 the PC page or capture dialog owns it.
 
+## Motion (shake)
+
+Haze asks the player to shake the SIXAXIS to put out fire, throw a grenade back
+or win a knife struggle. The runtime now reports sensor-mode support, so the
+game turns its motion input on (`cellPadInfoSensorMode`/`cellPadSetSensorMode`;
+before #272 both were unresolved, the game saw "unsupported" and no shake ever
+registered). The PC sends SIXAXIS data two ways:
+
+- **Shake** binding: hold it to send a hard 5 Hz shake. `V` on the keyboard;
+  unbound on controllers, where any button, axis direction or hat can be bound.
+- **Controller motion sensors** (`Motion=1`, the default): a controller with an
+  accelerometer, such as a DualShock 4, DualSense or Switch Pro controller,
+  reports its own motion and the game reads a physical shake as the original
+  did. Its gyro supplies the SIXAXIS yaw word. `Motion=0` ignores the sensors.
+
+A held Shake binding takes precedence over the sensors. Values follow the DS3:
+512 is zero on each axis, about 113 counts are one g, and a pad lying flat
+reads Y=399. Without a source the runtime reports that rest pose. The game's
+prompt atlas has no SIXAXIS glyph, so a shake prompt does not show the bound
+key.
+
 ## Vibration
 
 The game's `cellPadSetActDirect` motor requests are routed to the selected SDL

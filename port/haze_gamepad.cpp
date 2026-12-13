@@ -1,5 +1,6 @@
 #include "haze_gamepad.h"
 #include "haze_input_source.h"
+#include "haze_shake.h"
 #include <SDL3/SDL.h>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -24,6 +25,7 @@ struct Device {
     std::vector<Uint8> previous_hats;
     std::vector<SDL_GamepadBinding> mapping;
     bool menu_aliases=false,standard_aliases=false;
+    bool accel=false,gyro=false; // motion sensors enabled on this device
 };
 std::vector<Device> devices;
 SDL_JoystickID selected=0;
@@ -31,6 +33,7 @@ bool initialized=false;
 Uint64 next_scan=0;
 float move_deadzone=.15f, look_deadzone=.12f, trigger_deadzone=.05f;
 bool invert_look=false;
+bool motion_enabled=true;
 bool rumble_enabled=true;
 float rumble_intensity=1;
 struct Rumble { SDL_JoystickID id=0; Uint16 low=0,high=0; Uint64 refresh=0; } rumble;
@@ -173,6 +176,16 @@ Source stick_sources[]={axis_source+SDL_GAMEPAD_AXIS_LEFTX,axis_source+SDL_GAMEP
 // PC action: a press of this source on the selected controller saves a screenshot.
 Source screenshot_source;
 bool screenshot_held=false;
+// Held, this source shakes the emulated SIXAXIS (for pads without motion).
+Source shake_source;
+// Report the pad's own accelerometer/gyro as SIXAXIS data when it has them.
+void enable_motion(Device& device) {
+    device.accel=device.gyro=false;
+    if (!device.pad) return;
+    for (auto [type,enabled]:{std::pair{SDL_SENSOR_ACCEL,&device.accel},std::pair{SDL_SENSOR_GYRO,&device.gyro}})
+        if (SDL_GamepadHasSensor(device.pad,type))
+            *enabled=SDL_SetGamepadSensorEnabled(device.pad,type,motion_enabled) && motion_enabled;
+}
 float read_source(const Device& device,const Source& source) {
     const auto& raw=source.raw;
     if (raw.kind==HazeRawSource::Button)
@@ -212,6 +225,10 @@ CellPadHostInput read(const Device& device) {
         if (b.mask==CELL_PAD_CTRL_L2) out.l2=static_cast<u8>(pressure);
         if (b.mask==CELL_PAD_CTRL_R2) out.r2=static_cast<u8>(pressure);
     }
+    float accel[3],gyro[3];
+    if (read_source(device,shake_source)>.5f) haze_shake(out,SDL_GetTicks());
+    else if (device.accel && SDL_GetGamepadSensorData(device.pad,SDL_SENSOR_ACCEL,accel,3))
+        haze_motion(out,accel,device.gyro && SDL_GetGamepadSensorData(device.pad,SDL_SENSOR_GYRO,gyro,3) ? gyro : nullptr);
     return out;
 }
 bool activity(const CellPadHostInput& now,const CellPadHostInput& before) {
@@ -284,6 +301,8 @@ void update_capture() {
 void haze_gamepad_configure(const char* path) {
     for (auto& b:bindings) b.source=source(setting(path,"ControllerBindings",b.name,b.fallback));
     screenshot_source=source(setting(path,"ControllerBindings","Screenshot","None"));
+    shake_source=source(setting(path,"ControllerBindings","Shake","None"));
+    motion_enabled=GetPrivateProfileIntA("Controller","Motion",1,path)!=0;
     const char* keys[]={"MoveX","MoveY","LookX","LookY"};
     const char* defaults[]={"leftx","lefty","rightx","righty"};
     for (int i=0;i<4;i++) {
@@ -314,7 +333,7 @@ void haze_gamepad_configure(const char* path) {
         if (SDL_AddGamepadMappingsFromFile(file.string().c_str())<0)
             fprintf(stderr,"[input] Cannot load mapping file %s: %s\n",file.string().c_str(),SDL_GetError());
     }
-    for (auto& device:devices) refresh_mapping(device);
+    for (auto& device:devices) { refresh_mapping(device); enable_motion(device); }
 }
 bool haze_gamepad_initialize(const char* config) {
     if (initialized) return true;
@@ -349,7 +368,7 @@ HazeGamepadState haze_gamepad_update() {
         for (int i=0;i<count;i++) {
             auto found=std::find_if(devices.begin(),devices.end(),[&](const Device& d) { return d.id==ids[i]; });
             if (found!=devices.end()) {
-                if (!found->pad && SDL_IsGamepad(ids[i])) found->pad=SDL_OpenGamepad(ids[i]);
+                if (!found->pad && SDL_IsGamepad(ids[i]) && (found->pad=SDL_OpenGamepad(ids[i]))) enable_motion(*found);
                 refresh_mapping(*found);
                 continue;
             }
@@ -357,6 +376,7 @@ HazeGamepadState haze_gamepad_update() {
                 auto* pad=SDL_IsGamepad(ids[i]) ? SDL_OpenGamepad(ids[i]) : nullptr;
                 devices.push_back({ids[i],pad,joystick});
                 refresh_mapping(devices.back());
+                enable_motion(devices.back());
                 // Keep connection-time rest values stable across captures.
                 // SDL's initial-state report can initialize lazily on a device's
                 // first axis event, which may be the motion being rebound.
@@ -365,7 +385,8 @@ HazeGamepadState haze_gamepad_update() {
                 devices.back().previous_axes=devices.back().resting_axes;
                 devices.back().previous_buttons.resize(std::min(256,SDL_GetNumJoystickButtons(joystick)));
                 devices.back().previous_hats.resize(std::min(256,SDL_GetNumJoystickHats(joystick)));
-                fprintf(stderr,"[input] Controller connected: %s (%u)%s\n",SDL_GetJoystickName(joystick),ids[i],pad ? "":" (needs mapping)");
+                fprintf(stderr,"[input] Controller connected: %s (%u)%s%s\n",SDL_GetJoystickName(joystick),ids[i],pad ? "":" (needs mapping)",
+                        devices.back().accel ? " with motion sensors" : "");
             }
         }
         SDL_free(ids);

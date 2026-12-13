@@ -54,8 +54,11 @@ const std::vector<HazeControlSpec>& haze_control_specs() {
         for (int i=0;i<16;++i) list.push_back({"Bindings",actions[i],labels[i],kb[i],HazeControlKind::Key});
         // PC action: saves a screenshot of the window (Pictures\Haze Recomp).
         list.push_back({"Bindings","Screenshot","Screenshot","F12",HazeControlKind::Key});
+        // Held, shakes the emulated SIXAXIS: put out fire, throw grenades back.
+        list.push_back({"Bindings","Shake","Shake (motion)","V",HazeControlKind::Key});
         for (int i=0;i<16;++i) list.push_back({"ControllerBindings",actions[i],labels[i],pad[i],HazeControlKind::Button});
         list.push_back({"ControllerBindings","Screenshot","Screenshot","None",HazeControlKind::Button});
+        list.push_back({"ControllerBindings","Shake","Shake (motion)","None",HazeControlKind::Button});
         const char* axis_keys[]={"MoveX","MoveY","LookX","LookY"};
         const char* axes[]={"leftx","lefty","rightx","righty"};
         const char* axis_labels[]={"Move horizontally","Move vertically","Look horizontally","Look vertically"};
@@ -66,6 +69,7 @@ const std::vector<HazeControlSpec>& haze_control_specs() {
         list.push_back({"Controller","LookDeadzone","Look deadzone","0.12",HazeControlKind::Number,0,.94,.01});
         list.push_back({"Controller","TriggerDeadzone","Trigger threshold","0.05",HazeControlKind::Number,0,.94,.01});
         list.push_back({"Controller","InvertLookY","Invert controller look","0",HazeControlKind::Toggle});
+        list.push_back({"Controller","Motion","Controller motion sensors","1",HazeControlKind::Toggle});
         list.push_back({"Controller","Rumble","Controller vibration","1",HazeControlKind::Toggle});
         list.push_back({"Controller","RumbleIntensity","Vibration intensity","1.00",HazeControlKind::Number,0,1,.05});
         list.push_back({"Controller","IconFamily","Controller prompts","auto",HazeControlKind::Family});
