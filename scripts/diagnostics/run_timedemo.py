@@ -228,13 +228,14 @@ class PrivateDesktop:
         kernel32.CloseHandle(info.hThread)
         return DesktopProcess(info.hProcess, info.dwProcessId, info.dwThreadId)
 
-    def hold_focus(self, stop):
+    def hold_focus(self, stop, pid):
         """Keep a placeholder window in the foreground of the private desktop.
 
         Alone on its desktop the game window would be the foreground window,
         and the game treats a focused window differently (host controller and
         pointer input own the menus), unlike a run behind the user's windows.
-        Returns how often the game took the foreground."""
+        Only a game window is moved back: a window of any other process, or
+        none, is left alone. Returns how often the game took the foreground."""
         from ctypes import wintypes
         user32 = ctypes.WinDLL('user32', use_last_error=True)
         user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
@@ -260,14 +261,16 @@ class PrivateDesktop:
             while user32.PeekMessageW(message, None, 0, 0, 1):  # PM_REMOVE
                 user32.DispatchMessageW(message)
             foreground = user32.GetForegroundWindow()
-            if foreground != placeholder:
-                taken += 1
-                thread = user32.GetWindowThreadProcessId(foreground, None) if foreground else 0
-                if thread:
-                    user32.AttachThreadInput(current_thread, thread, True)
-                user32.SetForegroundWindow(placeholder)
-                if thread:
-                    user32.AttachThreadInput(current_thread, thread, False)
+            if not foreground or foreground == placeholder:
+                continue
+            owner = wintypes.DWORD()
+            thread = user32.GetWindowThreadProcessId(foreground, ctypes.byref(owner))
+            if owner.value != pid or not thread:
+                continue
+            taken += 1
+            user32.AttachThreadInput(current_thread, thread, True)
+            user32.SetForegroundWindow(placeholder)
+            user32.AttachThreadInput(current_thread, thread, False)
         user32.DestroyWindow(placeholder)
         return taken
 
@@ -489,7 +492,7 @@ def run(args):
     print('pid', child.pid, flush=True)
     behind, stop_behind, focused = None, threading.Event(), []
     if desktop:
-        behind = threading.Thread(target=lambda: focused.append(desktop.hold_focus(stop_behind)), daemon=True)
+        behind = threading.Thread(target=lambda: focused.append(desktop.hold_focus(stop_behind, child.pid)), daemon=True)
         behind.start()
     elif not args.foreground:
         behind = threading.Thread(target=lambda: focused.append(keep_behind(child.pid, stop_behind)), daemon=True)
@@ -558,6 +561,8 @@ def run(args):
                                                     assets/'local'/'native_stackwalk.dll') if path.exists()),
                                  ROOT/'local'/'native_stackwalk.dll')
             while '[benchmark-camera-mode] token=1 ' not in text():
+                if Path(f'{timeline}.done').exists():
+                    raise RuntimeError('the sweep finished before its start line reached the log')
                 if time.monotonic() > deadline+args.timeout:
                     raise RuntimeError('sweep never started')
                 wait(.2)
