@@ -327,15 +327,21 @@ resolved={}
 def sym(addr):
     if addr not in resolved: resolved[addr]=symbol(addr) or hex(addr)
     return resolved[addr]
+def by_thread(counter):
+    # Group once: scanning every counter per thread lifetime is quadratic, and a
+    # build that churns short-lived threads has thousands of lifetimes.
+    grouped=collections.defaultdict(list)
+    for (t,value),n in counter.most_common(): grouped[t].append((value,n))
+    return grouped
+raw_by,stacks_by,reads_by=by_thread(raw),by_thread(stacks),by_thread(memory_reads)
 rows=[]
 for tid in sorted(handles,key=lambda t:last[t]-first[t],reverse=True):
     hist=collections.Counter()
-    for (t,rip),n in raw.items():
-        if t==tid: hist[sym(rip).split('+0x')[0]]+=n
-    rows.append(dict(tid=tid[0],created_filetime=tid[1],cpu_ms=(last[tid]-first[tid])/10000,rips=hist.most_common(20),raw_rips=[(sym(rip),n) for (t,rip),n in raw.most_common() if t==tid][:args.raw_limit],
+    for rip,n in raw_by[tid]: hist[sym(rip).split('+0x')[0]]+=n
+    rows.append(dict(tid=tid[0],created_filetime=tid[1],cpu_ms=(last[tid]-first[tid])/10000,rips=hist.most_common(20),raw_rips=[(sym(rip),n) for rip,n in raw_by[tid][:args.raw_limit]],
                      stacks=[dict(frames=[sym(pc) for pc in addresses],samples=n)
-                             for (t,addresses),n in stacks.most_common() if t==tid][:(args.stack_limit or args.raw_limit)],
-                     sampled_read32_addresses=[(f'0x{addr:08X}',n) for (t,addr),n in memory_reads.most_common() if t==tid][:20]))
+                             for addresses,n in stacks_by[tid][:(args.stack_limit or args.raw_limit)]],
+                     sampled_read32_addresses=[(f'0x{addr:08X}',n) for addr,n in reads_by[tid][:20]]))
 tracked_ms=sum(row['cpu_ms'] for row in rows)
 if args.timeline_output:
     events=[]

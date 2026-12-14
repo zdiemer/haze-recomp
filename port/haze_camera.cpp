@@ -91,6 +91,9 @@ struct CameraBenchmark {
             token=requested; origin=sample_qpc;
             std::fprintf(stderr,"[benchmark-camera-mode] token=%u qpc=%lld period_s=4 amplitude_deg=30 axis=%s\n",
                 token,sample_qpc,pitch_sweep() ? "pitch" : "yaw");
+            // The timedemo runner starts its sampler on this line; a quiet build
+            // (01.36) would otherwise leave it in the stderr buffer.
+            std::fflush(stderr);
         }
         if (!token) return false;
         const double yaw=read_float(motor+0xb0), base=read_float(motor+0xb4);
