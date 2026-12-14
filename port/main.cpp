@@ -717,6 +717,14 @@ int main(int argc, char** argv)
     spu_workload_allow_worker_reuse(0x6840DFFCF7F63411ULL, 33);
     spu_workload_allow_worker_reuse(0x6336AB246138D1D7ULL, 41);
     spu_workload_allow_worker_reuse(0x3AAE86BBB6D9BAA1ULL, 43);
+    // The same five images as recompiled in application 01.36 (#240). Without
+    // them every 01.36 run of these jobs starts a new thread. A fingerprint
+    // missing from the lift matches nothing, so both sets stay registered.
+    spu_workload_allow_worker_reuse(0xC888716601980FF8ULL, 30);
+    spu_workload_allow_worker_reuse(0x9E2A891BA5384427ULL, 32);
+    spu_workload_allow_worker_reuse(0xBD739E7469658E82ULL, 33);
+    spu_workload_allow_worker_reuse(0x33326390F288BB88ULL, 41);
+    spu_workload_allow_worker_reuse(0x5D567E64A84952C3ULL, 43);
     // Returning PhysX tasks: fresh context/LS and task completion remain per run.
     // Whole-image identities only; the image-23 overlay stays context-owned.
     // Refs #147, #36: these tasks otherwise create thousands of threads per sweep.
