@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <algorithm>
 #include <cassert>
 #include <string>
 #include <fstream>
@@ -227,6 +228,19 @@ int main() {
                        (p.buttons&CELL_PAD_CTRL_TRIANGLE));
     keys[VK_RBUTTON]=false; keys[VK_CONTROL]=false; keys['R']=false;
     p=sample(); assert(p.rx==128 && p.ry==128); // No residual camera drift.
+    // Held Shake swings the SIXAXIS words; released, the SDK reports rest.
+    assert(!p.sensor_x && !p.sensor_y && !p.sensor_z && !p.sensor_g);
+    keys['V']=true;
+    {
+        int low=1024,high=0;
+        for (int i=0;i<40;++i) {
+            p=sample(); assert(p.sensor_x && p.sensor_y && p.sensor_z && p.sensor_g);
+            low=std::min<int>(low,p.sensor_x); high=std::max<int>(high,p.sensor_x);
+        }
+        assert(low<250 && high>770); // Several g each way, as a hard shake.
+    }
+    keys['V']=false;
+    p=sample(); assert(!p.sensor_x && !p.sensor_y && !p.sensor_z && !p.sensor_g);
     InterlockedExchange(&wheel,1);
     assert(sample().buttons&CELL_PAD_CTRL_CIRCLE);
     assert(!(sample().buttons&CELL_PAD_CTRL_CIRCLE));

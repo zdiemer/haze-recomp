@@ -5,6 +5,7 @@
 #include "haze_audio_settings.h"
 #include "haze_mouse.h"
 #include "haze_capture.h"
+#include "haze_shake.h"
 #ifdef _WIN32
 #include "haze_coop.h"
 #include "haze_prompts.h"
@@ -120,6 +121,8 @@ Binding bindings[] = {
 int movement[4] = {'W','S','A','D'};
 // PC action, not a pad button: the first press of this key saves a screenshot.
 std::atomic<int> screenshot_key{VK_F12};
+// Held, this key shakes the emulated SIXAXIS (Haze's shake prompts).
+int shake_key='V';
 int key_code(const char* name) {
     const int code=haze_key_code(name);
     if (code==VK_ESCAPE) fprintf(stderr,"[input] %s; its binding only acts on startup screens\n",haze_key_reserved(code));
@@ -564,15 +567,18 @@ int poll(u32 port, CellPadHostInput* input, void*) {
         if (!sampled[vk]) { states[vk]=down(vk); sampled[vk]=true; }
         return states[vk];
     };
-    for (const auto& b : bindings) {
-        if (b.vk >= VK_LBUTTON && b.vk <= VK_XBUTTON2 &&
-            (!presentation_input && (!captured || menu_active || pause_requested || suppress_mouse_buttons))) continue;
-        if (b.vk == VK_LBUTTON && capture_click) continue;
+    auto action_down=[&](int vk) {
+        if (vk >= VK_LBUTTON && vk <= VK_XBUTTON2 &&
+            (!presentation_input && (!captured || menu_active || pause_requested || suppress_mouse_buttons))) return false;
+        if (vk == VK_LBUTTON && capture_click) return false;
         // Menu actions take priority over every gameplay binding, including
         // conflicting face buttons. Escape is always the PC pause/back key.
-        if (menu_key(b.vk) || (!presentation_input && b.vk==VK_ESCAPE)) continue;
-        if (key_down(b.vk)) input->buttons |= b.button;
-    }
+        if (menu_key(vk) || (!presentation_input && vk==VK_ESCAPE)) return false;
+        return key_down(vk);
+    };
+    for (const auto& b : bindings)
+        if (action_down(b.vk)) input->buttons |= b.button;
+    if (action_down(shake_key)) haze_shake(*input,now);
     // Escape is confirm only during an owned presentation. During release
     // draining it still counts as held input, even when Start is rebound.
     if (key_down(VK_ESCAPE)) input->buttons |= movie ? CELL_PAD_CTRL_CROSS :
@@ -626,6 +632,8 @@ void load_keyboard_config() {
         char value[32];
         GetPrivateProfileStringA("Bindings","Screenshot","F12",value,sizeof(value),path);
         screenshot_key=key_code(value);
+        GetPrivateProfileStringA("Bindings","Shake","V",value,sizeof(value),path);
+        shake_key=key_code(value);
     }
     char value[32];
     GetPrivateProfileStringA("Mouse","Sensitivity","0.10",value,sizeof(value),path);
