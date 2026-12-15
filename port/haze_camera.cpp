@@ -171,6 +171,16 @@ struct CameraBenchmark {
 CameraBenchmark& camera_benchmark() { static CameraBenchmark value; return value; }
 /* END CAMERA BENCHMARK */
 #endif
+// Only a player with the local G5 controls component may consume the mouse.
+// AI and remote characters share the same updates.
+bool local_player(uint32_t actor) {
+    const uint32_t controls=actor ? vm_read32(actor+0x1a0) : 0;
+    return controls && vm_read32(controls)==0x00dd9f78;
+}
+// Set by each update of a periscope view. The character's look update runs
+// first each frame and must leave the mouse to the view; a count lets it
+// resume by itself shortly after the view closes.
+unsigned periscope_owns_mouse=0;
 void update_look(ppu_context* ctx) {
     static const bool trace=std::getenv("HAZE_MOUSE_TRACE")!=nullptr;
     bool moved=false;
@@ -178,16 +188,14 @@ void update_look(ppu_context* ctx) {
     double mouse_x=0,mouse_y=0;
     const uint32_t motor=static_cast<uint32_t>(ctx->gpr[3]);
     const uint32_t actor=vm_read32(motor+0x10);
-    // Only a player with the local G5 controls component may consume the mouse.
-    // AI and remote characters use this motor too.
-    const uint32_t controls=actor ? vm_read32(actor+0x1a0) : 0;
 #ifdef _WIN32
     auto& benchmark=camera_benchmark();
     bool benchmark_applied=false;
 #endif
-    if (controls && vm_read32(controls)==0x00dd9f78) {
+    if (local_player(actor)) {
         double x=0,y=0,speed=0; bool invert=false;
-        if (haze_input_take_mouse(x,y,speed,invert) &&
+        if (periscope_owns_mouse) --periscope_owns_mouse;
+        else if (haze_input_take_mouse(x,y,speed,invert) &&
             haze_menu_gameplay_allowed() && vm_read8(motor+0xa0)) {
             const float yaw=read_float(motor+0xb0),pitch=read_float(motor+0xac);
             const float upper=read_float(motor+0x80),lower=read_float(motor+0x84);
@@ -220,6 +228,41 @@ void update_look(ppu_context* ctx) {
             mouse_x,mouse_y,before_yaw,read_float(motor+0xb0)+read_float(motor+0xb4),
             before_pitch,read_float(motor+0xac),motor);
 }
+// The beach mortar and other periscopes leave the character still and aim the
+// player's view ("eyes") component instead, through angles of its own that the
+// game turns with the stick. This is the motor's virtual view update; add the
+// mouse to those angles first, so the game limits them and builds this frame's
+// view from them.
+void update_view(ppu_context* ctx) {
+    static const bool trace=std::getenv("HAZE_MOUSE_TRACE")!=nullptr;
+    const uint32_t actor=vm_read32(static_cast<uint32_t>(ctx->gpr[3])+0x10);
+    if (local_player(actor)) {
+        // A copy keeps the original's arguments, with its stack moved clear.
+        ppu_context find=*ctx;
+        find.gpr[1]-=0x200;
+        find.gpr[3]=actor; find.gpr[4]=actor+0x70; find.gpr[5]=0x65796573; // "eyes"
+        func_00455768(&find);
+        const uint32_t view=static_cast<uint32_t>(find.gpr[3]);
+        // Bits 30 and 29: a fixed viewpoint is in use, and it takes look input.
+        constexpr uint32_t periscope=0x60000000;
+        double x=0,y=0,speed=0; bool invert=false;
+        if (view && (vm_read32(view+0x14)&periscope)==periscope) {
+            periscope_owns_mouse=2;
+            if (haze_input_take_mouse(x,y,speed,invert) && haze_menu_gameplay_allowed() && (x!=0 || y!=0)) {
+                const float yaw=read_float(view+0x44),pitch=read_float(view+0x48);
+                if (std::isfinite(yaw) && std::isfinite(pitch)) {
+                    const auto look=haze_mouse_periscope(yaw,pitch,x,y,speed,invert,read_float(view+0x148));
+                    write_float(view+0x44,look.yaw);
+                    write_float(view+0x48,look.pitch);
+                    if (trace)
+                        std::fprintf(stderr,"[mouse] periscope counts=%.0f,%.0f yaw=%.8f->%.8f pitch=%.8f->%.8f view=%08X\n",
+                            x,y,yaw,look.yaw,pitch,look.pitch,view);
+                }
+            }
+        }
+    }
+    func_0024AB00(ctx);
+}
 }
 void haze_camera_dump_benchmark() {
 #ifdef _WIN32
@@ -239,4 +282,14 @@ void haze_camera_initialize() {
     }
     ppu_register_function(0x24d3a0,update_look);
     std::fprintf(stderr,"[input] Native mouse camera hook installed (distance-based rotation)\n");
+    // The same motor's view update, its only call to the view component, and
+    // that component's mode bits and stick-driven angles.
+    if (vm_read32(0x24ab00)!=0xf821ff21 || vm_read32(0x24ac94)!=0x48011fcd ||
+        vm_read32(0x25cc60)!=0x7c691b78 || vm_read32(0x25d508)!=0xe97f0010 ||
+        vm_read32(0x25de60)!=0xd01f0044 || vm_read32(0x25de98)!=0xd01f0048 ||
+        vm_read32(0xde0c24)!=0xe49958 || vm_read32(0xe49958)!=0x24ab00) {
+        std::fprintf(stderr,"[input] Native mouse periscope hook unavailable: unsupported Haze layout\n");
+        return;
+    }
+    ppu_register_function(0x24ab00,update_view);
 }

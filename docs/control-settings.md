@@ -114,6 +114,8 @@ degrees per device count; movement/look deadzones and trigger threshold span
 dedicated thread reads it as the mouse reports it, so every camera update gets
 the movement since the last one at any frame rate; the game window's own
 thread waits on the frame limit between presents.
+Periscope views such as the beach mortar use the same mouse sensitivity and
+inversion, slowed while zoomed in by as much as the game slows the stick.
 Vibration intensity spans 0-1.
 
 The PC page retains arrow/Enter/Escape navigation. If controller Confirm, Back
