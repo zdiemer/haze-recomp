@@ -32,3 +32,16 @@ inline HazeLookAngles haze_mouse_look(float yaw, float pitch, double x, double y
             static_cast<float>(std::clamp(pitch + (invert_y ? y : -y) * scale,
                                           double(lower), double(upper)))};
 }
+
+// A periscope view turns within the game's limits of 1.6 to either side and 1
+// up or down, with pitch stored as twice the angle and positive downwards. The
+// game slows its stick from 0.8 to 0.125 as the view zooms in; slow the mouse
+// by the same proportion. Unzoomed it matches the player on foot.
+inline HazeLookAngles haze_mouse_periscope(float yaw, float pitch, double x, double y,
+                                          double degrees_per_count, bool invert_y, float stick_rate) {
+    constexpr double pi = 3.14159265358979323846;
+    const double zoom = std::isfinite(stick_rate) ? std::clamp(stick_rate / 0.8, 0.125 / 0.8, 1.0) : 1.0;
+    const double scale = degrees_per_count * pi / 180.0 * zoom;
+    return {static_cast<float>(std::clamp(yaw - x * scale, -1.6, 1.6)),
+            static_cast<float>(std::clamp(pitch + (invert_y ? -y : y) * scale * 2.0, -1.0, 1.0))};
+}
