@@ -1,21 +1,17 @@
-Haze Recomp 0.1.22 for Windows x64
+Haze Recomp 0.1.23 for Windows x64
 
-Adds shake input for the prompts to put out fire, throw grenades back and win
-knife struggles.
+Adds mouse aiming for the beach mortar.
 
 Controls:
-- When Haze asks you to shake the controller (on fire, a grenade at your
-  feet, a knife struggle), hold V on the keyboard (#272). Shake never
-  registered before on any input, because the game was told the pad had no
-  motion sensors.
-- Controllers with motion sensors (DualShock 4, DualSense, Switch Pro) now
-  shake and tilt like the original SIXAXIS. Turn this off with "Controller
-  motion sensors" in Settings > Control Setup.
-- Controllers without motion sensors can bind a "Shake (motion)" button in
-  Control Setup; it is unbound by default.
+- The mouse now turns the fixed periscope view the beach mortar uses (#276).
+  Before, only the controller stick or its bindings moved it. It uses your
+  normal mouse sensitivity and inversion, and slows down while zoomed. This
+  was checked by forcing that view on in another scene with simulated mouse
+  input, not at the mortar itself.
+- Other mounted guns still do not follow the mouse.
 
-0.1.21 changes (faster on CPUs without AVX-512) and earlier changes are
-included.
+0.1.22 changes (shake input for the fire, grenade and knife prompts) and
+earlier changes are included.
 
 The hosted release build has not received an interactive gameplay run or a
 fresh Windows installation acceptance test before publication.
