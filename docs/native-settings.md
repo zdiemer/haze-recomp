@@ -196,10 +196,12 @@ The existing guest exposes separate music/effects/dialogue mixer groups, not a
 verified master control. The current native output backend selects the default
 device at startup; its diagnostic mute environment variable is cached and does
 not provide mute-on-focus-loss. Master volume, device selection and focus mute
-therefore need backend work and coordination with device recovery (#49).
+therefore need backend work, now issue #285 (device recovery, #49, has
+landed).
 
-The pinned save-data backend writes profile files directly. A reproduction
-against its unchanged write function returned an access error after a short
+The save-data backend pinned when this was built wrote profile files
+directly. (The SDK now stages and publishes each whole save, see
+quit-desktop.md.) A reproduction against its unchanged write function returned an access error after a short
 write had replaced a 1 MiB profile with only 512 KiB of new data. Audio Apply
 now marks its save-worker ticket and uses a title-owned transaction around the
 audited SDK callback sequence. The original SDK checkout remains untouched;
@@ -236,13 +238,19 @@ input, visual focus behavior or fullscreen acceptance.
 
 This is not a general checkpoint/new-profile recovery system: it does not coordinate nonparticipating
 external writers after the last conflict check or guarantee recovery from
-power loss. Broader save recovery belongs to #48.
+power loss. Broader save recovery is the SDK's whole-save backup and recovery
+(#48).
 
-## Work still required before #58 can close
+## Remaining work
+
+#58 is closed. What it left open is tracked in issue #286 (the physical-input
+and fullscreen acceptance pass), issue #285 (master volume, output device and
+mute on focus loss) and issue #282 (re-checking the pause-menu Sound Setup
+restore):
 
 - Finish Audio gameplay effect and listening checks. The audit above identifies
-  unsupported master/device/focus-mute controls as separate backend work;
-  device recovery remains coordinated with #49.
+  unsupported master/device/focus-mute controls as separate backend work
+  (issue #285); device recovery (#49) has landed.
 - Validate the separate Controls provider from #23 in the combined main/pause
   flow; its implementation and automated tests are integrated in the candidate.
 - Finish native display checks for exclusive fullscreen, focus loss, monitor
@@ -262,7 +270,8 @@ power loss. Broader save recovery belongs to #48.
   GPU acceptance checks in #10. Shared retail page IDs prove the intended pause
   route, but do not replace running that route.
 
-Quit to Desktop (#57) and Add to Steam (#47) remain separate features/PRs.
+Quit to Desktop (#57) and Add to Steam (#47) shipped as separate features;
+see quit-desktop.md and steam-integration.md.
 
 ## Current-main integration and Back delivery (2026-10-13)
 
@@ -320,7 +329,7 @@ This fixes a demonstrated ordering defect; it does not yet establish that the
 pause-menu Audio failure is resolved. In the prior combined f9d8aea build,
 opening Sound Setup after loading a campaign checkpoint failed the default
 profile restoration check and retained the retail page. The corrected build
-still needs that same native check. A diagnostic run of the old build exited
+still needs that same native check (issue #282). A diagnostic run of the old build exited
 normally with its copied profile unchanged, before reaching the pause page.
 
 ## Pause Audio profile initialization
