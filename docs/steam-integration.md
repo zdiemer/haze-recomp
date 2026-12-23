@@ -25,8 +25,8 @@ including paths selected through command-line or environment overrides. Without
 that export, the shortcut uses the launcher's saved defaults. The launcher must resolve its saved
 game-data/settings/cache configuration independently of Steam's working
 directory. Its embedded icon is also the shortcut icon. This is the integration
-contract for #42 and #41; **those dependencies are still open, and this branch
-does not yet supply their executable or embedded icon**. It refuses to register
+contract with the launcher (#42) and its embedded program icon (#41), both of
+which have shipped. It refuses to register
 a nonexistent launcher. A file with the expected name is not proof of a correct
 launcher; actual Steam launch acceptance remains required.
 
@@ -175,8 +175,9 @@ account and confirmed that the entry and artwork both appear correctly. Steam
 desktop/Big Picture launch, controller title activation and normal-exit tracking
 are not established by that appearance confirmation.
 
-Still required before closing #47: launcher integration (draft PR #70) and the
-program icon (#41); foreground main-menu access with physical
+Launcher integration (#70) and the program icon (#41) have landed. Still
+required, in issue #286 (the physical-input and fullscreen acceptance pass):
+foreground main-menu access with physical
 keyboard/mouse/controller (including rebound/unbound Select), DPI and exclusive
 fullscreen; real-client restart persistence and artwork display;
 Steam desktop and Big Picture launch with correct saves/settings/cache and

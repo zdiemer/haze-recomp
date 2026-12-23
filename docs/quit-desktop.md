@@ -130,9 +130,13 @@ Remaining acceptance includes:
   reload the last completed checkpoint and verify launcher/Steam exit status.
 - Exercise backend failure/device-removal cleanup in the native game.
 
-The SDK currently writes profile files directly. Waiting for completion is
-required for orderly quit, but does not itself make an interrupted or failed
-write atomic. That separate persistence gap also remains tracked under #58.
+Waiting for completion is required for orderly quit; it is not what makes a
+write atomic. The writes are atomic on their own. The pinned SDK stages each
+save in a sibling directory and publishes it whole with `MoveFileEx`
+(`cellSaveData.c`, "Whole-save transactions"). It keeps the previous save as
+a backup and recovers an interrupted commit. Audio Apply's own profile
+transaction (`haze_profile_transaction.cpp`) and the native settings INIs
+write a temporary file and replace the target with `MoveFileExW`.
 
 The original PC-only front-end Quit callback sets the guest quit flag, leading
 through its CRT exit callbacks. That route was not established as coordinated
